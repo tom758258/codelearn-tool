@@ -2,7 +2,8 @@ import type { MessageKey } from './en'
 export const zhTW: Record<MessageKey, string> = {
   "Removal failed and not all workspace data could be restored. Inspect the retained locations.": "移除失敗，部分工作區資料無法還原。請檢查殘留位置。",
   "Item is no longer registered. The removal reply was lost; check the workspace for retained data.": "項目已不在清單中。移除回覆遺失，請檢查工作區是否有殘留資料。",
-  "Removal result could not be confirmed. Restart or refresh the workspace before removing another item.": "無法確認移除結果。重新啟動或重新整理工作區後才能移除其他項目。",
+  "Removal result could not be confirmed. Retry checking the workspace.": "無法確認移除結果。請重試檢查工作區。",
+  "Retry checking the workspace": "重試檢查工作區",
   "A registered copy is missing. Check the refreshed list and confirm again": "已登記副本遺失，請確認重新整理的清單並再次確認",
   "Cannot verify the registered workspace item": "無法確認已登記的工作區項目",
   "The current built-in course cannot be removed": "無法移除目前內建教材",

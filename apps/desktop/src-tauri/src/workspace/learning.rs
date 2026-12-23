@@ -2,7 +2,7 @@
 use super::*;
 use crate::compile::Targets;
 use pulldown_cmark::{Event, Parser, Tag};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -372,7 +372,7 @@ fn load_course(root: &Path) -> Result<Course> {
 // prevents deleting its parent directory and is reported as retained.
 struct RemovalEntry {
     relative: PathBuf,
-    identity: same_file::Handle,
+    identity: RemovalIdentity,
     directory: bool,
 }
 struct RemovalTree {
@@ -382,7 +382,31 @@ struct RemovalTree {
 struct StagedRemoval {
     tree: RemovalTree,
     holding: PathBuf,
-    identity: same_file::Handle,
+    identity: RemovalIdentity,
+}
+
+// Runtime snapshot only. A list token binds the confirmation to the observed
+// registrations and the directory identities (or confirmed absence).
+pub(super) struct ObservedLibrary {
+    token: String,
+    copies: HashMap<PathBuf, Result<Option<Arc<RemovalIdentity>>>>,
+    registrations: HashMap<String, RegistrationIdentity>,
+}
+
+type RegistrationIdentity = (String, Option<(String, String)>);
+
+fn observe_copy(path: &Path) -> Result<Option<Arc<RemovalIdentity>>> {
+    match fs::symlink_metadata(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.to_string()),
+        Ok(_) => {
+            check_absolute_chain(path)?;
+            safe_directory(path)?;
+            Ok(Some(Arc::new(
+                RemovalIdentity::from_path(path).map_err(|e| e.to_string())?,
+            )))
+        }
+    }
 }
 
 fn item_key(key: &str) -> Result<()> {
@@ -404,7 +428,7 @@ fn capture_tree(root: &Path) -> Result<Vec<RemovalEntry>> {
         let metadata = safe_metadata(&path)?;
         entries.push(RemovalEntry {
             relative: relative.into(),
-            identity: same_file::Handle::from_path(&path).map_err(|e| e.to_string())?,
+            identity: RemovalIdentity::from_path(&path).map_err(|e| e.to_string())?,
             directory: metadata.is_dir(),
         });
         if metadata.is_dir() {
@@ -459,8 +483,7 @@ impl StagedRemoval {
     fn verify_holding(&self) -> Result<()> {
         check_absolute_chain(&self.holding)?;
         safe_directory(&self.holding)?;
-        if same_file::Handle::from_path(&self.holding).map_err(|e| e.to_string())? != self.identity
-        {
+        if RemovalIdentity::from_path(&self.holding).map_err(|e| e.to_string())? != self.identity {
             return Err(format!(
                 "Removal staging directory changed: {}",
                 self.holding.display()
@@ -477,6 +500,7 @@ impl StagedRemoval {
         // No existing destination is ever deliberately overwritten. These
         // identity checks are not a lock against hostile external processes.
         fs::rename(self.staged(), &self.tree.original).map_err(|e| e.to_string())?;
+        verify_tree(&self.tree.original, &self.tree.entries)?;
         fs::remove_dir(&self.holding).map_err(|e| e.to_string())
     }
 
@@ -489,7 +513,7 @@ impl StagedRemoval {
             workspace.check_removal_roots()?;
             self.verify_holding()?;
             let path = checked_path(&staged, &entry.relative)?;
-            if same_file::Handle::from_path(&path).map_err(|e| e.to_string())? != entry.identity {
+            if RemovalIdentity::from_path(&path).map_err(|e| e.to_string())? != entry.identity {
                 return Err(format!("Entry changed; retained at {}", path.display()));
             }
             if entry.directory {
@@ -498,9 +522,6 @@ impl StagedRemoval {
                 fs::remove_file(&path)
             }
             .map_err(|e| format!("Cannot clean {}: {e}", path.display()))?;
-            // Windows can defer deletion until the last sharing handle closes.
-            // Release this entry before deleting its parent directory.
-            drop(entry);
         }
         self.verify_holding()?;
         fs::remove_dir(&self.holding).map_err(|e| e.to_string())
@@ -513,7 +534,7 @@ impl Workspace {
         for (path, identity) in roots.identities.iter() {
             check_absolute_chain(path)?;
             if !safe_metadata(path)?.is_dir()
-                || &same_file::Handle::from_path(path).map_err(|e| e.to_string())? != identity
+                || &RemovalIdentity::from_path(path).map_err(|e| e.to_string())? != identity
             {
                 return Err("[codelearn:workspace-changed] Workspace directory identity changed; apply settings again".into());
             }
@@ -522,7 +543,8 @@ impl Workspace {
         Ok(())
     }
 
-    pub fn library_view(&self, library: Library) -> Result<LibraryView> {
+    fn snapshot_library(&self, library: Library) -> Result<(LibraryView, ObservedLibrary)> {
+        self.check_removal_roots()?;
         let roots = self.active.as_ref().map_err(Clone::clone)?;
         let (id, version) = crate::bundled_course::builtin_identity()?;
         let protected_courses = library
@@ -531,25 +553,76 @@ impl Workspace {
             .filter(|c| c.id == id && c.version == version)
             .map(|c| c.key.clone())
             .collect();
+        static NEXT_LIST: AtomicU64 = AtomicU64::new(0);
+        let token = format!(
+            "{}-{:x}",
+            roots.token,
+            NEXT_LIST.fetch_add(1, Ordering::Relaxed)
+        );
+        let mut observed = ObservedLibrary {
+            token: token.clone(),
+            copies: HashMap::new(),
+            registrations: HashMap::new(),
+        };
+        // A refresh following a failed removal is not permission to adopt a
+        // different directory at the same registered path. A missing copy
+        // may be explicitly confirmed from a fresh list; an existing foreign
+        // directory remains ineligible within this workspace session.
+        let prior = self.observed_library.borrow();
+        let observe = |path: &Path, current: Result<Option<Arc<RemovalIdentity>>>| {
+            if matches!(&current, Ok(Some(_)))
+                && let Some(Ok(previous)) = prior.as_ref().and_then(|list| list.copies.get(path))
+            {
+                return Ok(previous.clone());
+            }
+            current
+        };
         let mut missing_copies = Vec::new();
-        for (area, key) in library
+        for (key, title, course) in library
             .courses
             .iter()
-            .map(|c| (Area::Imported, &c.key))
-            .chain(library.projects.iter().map(|p| (Area::Authored, &p.key)))
+            .map(|c| (&c.key, &c.title, Some((c.id.clone(), c.version.clone()))))
+            .chain(library.projects.iter().map(|p| (&p.key, &p.title, None)))
         {
-            if fs::symlink_metadata(self.area(area)?.join(key))
-                .is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
-            {
+            item_key(key)?;
+            let required = if course.is_some() {
+                Area::Imported
+            } else {
+                Area::Authored
+            };
+            let path = self.area(required)?.join(key);
+            let identity = observe_copy(&path);
+            if matches!(&identity, Ok(None)) {
                 missing_copies.push(key.clone());
             }
+            observed
+                .copies
+                .insert(path.clone(), observe(&path, identity));
+            if course.is_some() {
+                let path = self.area(Area::Authored)?.join(key);
+                observed
+                    .copies
+                    .insert(path.clone(), observe(&path, observe_copy(&path)));
+            }
+            observed
+                .registrations
+                .insert(key.clone(), (title.clone(), course));
         }
-        Ok(LibraryView {
-            library,
-            workspace_token: roots.token.clone(),
-            protected_courses,
-            missing_copies,
-        })
+        Ok((
+            LibraryView {
+                library,
+                workspace_token: token,
+                protected_courses,
+                missing_copies,
+            },
+            observed,
+        ))
+    }
+
+    pub fn library_view(&self, library: Library) -> Result<LibraryView> {
+        let (view, observed) = self.snapshot_library(library)?;
+        *self.observed_library.borrow_mut() = Some(observed);
+        Ok(view)
     }
 
     pub fn remove_learning(
@@ -572,7 +645,7 @@ impl Workspace {
             .tempdir_in(tree.original.parent().ok_or("Invalid removal area")?)
             .map_err(|e| e.to_string())?
             .keep();
-        let identity = same_file::Handle::from_path(&holding).map_err(|e| {
+        let identity = RemovalIdentity::from_path(&holding).map_err(|e| {
             format!(
                 "Cannot identify staging {}; retained: {e}",
                 holding.display()
@@ -628,15 +701,17 @@ impl Workspace {
         commit: impl FnOnce(&Library) -> Result<()>,
     ) -> Result<RemovalResult> {
         self.check_removal_roots()?;
-        if self.active.as_ref().map_err(Clone::clone)?.token != token {
+        let observation = self.observed_library.borrow();
+        let observed = observation.as_ref().filter(|o| o.token == token);
+        let Some(observed) = observed else {
             return Err(
-                "[codelearn:workspace-changed] The workspace selection changed; refresh the list"
+                "[codelearn:remove-invalid] The workspace selection or displayed list changed; refresh the list"
                     .into(),
             );
-        }
+        };
         item_key(key)?;
         let catalog = checked_path(&self.area(Area::Library)?, Path::new("catalog.json"))?;
-        let catalog_identity = same_file::Handle::from_path(&catalog).map_err(|e| e.to_string())?;
+        let catalog_identity = RemovalIdentity::from_path(&catalog).map_err(|e| e.to_string())?;
         let bytes = fs::read(&catalog).map_err(|e| e.to_string())?;
         let mut library: Library = serde_json::from_slice(&bytes)
             .map_err(|e| format!("Cannot read course/project list: {e}"))?;
@@ -679,6 +754,14 @@ impl Workspace {
                     );
                 }
                 removed_course = Some((entry.id.clone(), entry.version.clone()));
+                if observed.registrations.get(key)
+                    != Some(&(entry.title.clone(), removed_course.clone()))
+                {
+                    return Err(
+                        "[codelearn:remove-invalid] Registered course changed; refresh the list"
+                            .into(),
+                    );
+                }
                 library.courses.remove(index);
             }
             RemovalKind::Project => {
@@ -687,6 +770,14 @@ impl Workspace {
                     .iter()
                     .position(|p| p.key == key)
                     .ok_or("[codelearn:project-unavailable] Project is no longer available")?;
+                if observed.registrations.get(key)
+                    != Some(&(library.projects[index].title.clone(), None))
+                {
+                    return Err(
+                        "[codelearn:remove-invalid] Registered project changed; refresh the list"
+                            .into(),
+                    );
+                }
                 library.projects.remove(index);
             }
         }
@@ -697,8 +788,19 @@ impl Workspace {
         let mut trees = Vec::new();
         for (area, required) in areas {
             let original = self.area(*area)?.join(key);
+            let current = observe_copy(&original)?;
+            if !matches!(observed.copies.get(&original), Some(Ok(expected)) if expected == &current)
+            {
+                return Err("[codelearn:remove-invalid] Registered copy changed since the list was displayed; inspect the workspace before retrying".into());
+            }
             match fs::symlink_metadata(&original) {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                    if current.is_some() {
+                        return Err(
+                            "[codelearn:remove-invalid] Registered copy changed during removal"
+                                .into(),
+                        );
+                    }
                     if *required && !allow_missing {
                         return Err("[codelearn:remove-missing] A registered copy is missing. Check the refreshed list and confirm again".into());
                     }
@@ -709,6 +811,13 @@ impl Workspace {
                         return Err("[codelearn:remove-invalid] A missing copy reappeared; check the refreshed list and confirm again".into());
                     }
                     let entries = capture_tree(&original)?;
+                    if !matches!(&current, Some(expected) if &entries[0].identity == expected.as_ref())
+                    {
+                        return Err(
+                            "[codelearn:remove-invalid] Registered copy changed during removal"
+                                .into(),
+                        );
+                    }
                     if matches!(area, Area::Imported)
                         && let Some((id, version)) = &removed_course
                     {
@@ -728,7 +837,8 @@ impl Workspace {
                 }
             }
         }
-        let next_view = self.library_view(library)?;
+        drop(observation);
+        let (next_view, next_observed) = self.snapshot_library(library)?;
         let mut staged: Vec<StagedRemoval> = Vec::new();
         let result = (|| {
             for tree in trees {
@@ -744,8 +854,7 @@ impl Workspace {
                 verify_tree(&item.staged(), &item.tree.entries)?;
             }
             check_absolute_chain(&catalog)?;
-            if same_file::Handle::from_path(&catalog).map_err(|e| e.to_string())?
-                != catalog_identity
+            if RemovalIdentity::from_path(&catalog).map_err(|e| e.to_string())? != catalog_identity
                 || fs::read(&catalog).map_err(|e| e.to_string())? != bytes
             {
                 return Err("Course/project list changed during removal".into());
@@ -768,6 +877,7 @@ impl Workspace {
             }
             return Err(error);
         }
+        *self.observed_library.borrow_mut() = Some(next_observed);
         let mut warnings = Vec::new();
         for item in staged {
             let location = item.holding.display().to_string();
@@ -1067,7 +1177,20 @@ impl Workspace {
             }
             Ok(())
         })();
-        finish_copy(result, created)
+        let course_root = authored.join(course);
+        let created_course_root =
+            result.is_ok() && created.iter().any(|entry| entry.path == course_root);
+        let result = finish_copy(result, created);
+        if created_course_root
+            && result.is_ok()
+            && let Some(observed) = self.observed_library.borrow_mut().as_mut()
+            && matches!(observed.copies.get(&course_root), Some(Ok(None)))
+        {
+            observed
+                .copies
+                .insert(course_root.clone(), observe_copy(&course_root));
+        }
+        result
     }
 
     pub fn reset_exercise(&self, key: &UnitKey) -> Result<Unit> {
@@ -1162,7 +1285,130 @@ mod tests {
     }
 
     fn token(workspace: &Workspace) -> String {
-        workspace.active.as_ref().unwrap().token.clone()
+        if let Ok(library) = workspace.library()
+            && let Ok(view) = workspace.library_view(library)
+        {
+            return view.workspace_token;
+        }
+        workspace
+            .observed_library
+            .borrow()
+            .as_ref()
+            .map(|o| o.token.clone())
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn removal_rejects_registered_directory_replacements_after_list_observed() {
+        let (_dir, workspace, source) = fixture();
+        let course = workspace
+            .import_learning(source.clone(), true)
+            .unwrap()
+            .courses[0]
+            .key
+            .clone();
+        let project = workspace
+            .import_learning(source.clone(), false)
+            .unwrap()
+            .projects[0]
+            .key
+            .clone();
+        let authored = workspace.area(Area::Authored).unwrap();
+        let imported = workspace.area(Area::Imported).unwrap();
+        let mut observed = token(&workspace);
+        // The legitimate first exercise creates Authored/<course> after the list.
+        workspace
+            .unit(UnitKey::Course {
+                course: course.clone(),
+                chapter: "basics".into(),
+                block: "hello".into(),
+            })
+            .unwrap();
+        let catalog = workspace.area(Area::Library).unwrap().join("catalog.json");
+        let bytes = fs::read(&catalog).unwrap();
+        for (index, (kind, key, path)) in [
+            (RemovalKind::Project, &project, authored.join(&project)),
+            (RemovalKind::Course, &course, authored.join(&course)),
+            (RemovalKind::Course, &course, imported.join(&course)),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let original = path.with_file_name("saved-original");
+            fs::rename(&path, &original).unwrap();
+            // A real arbitrary directory, not a link. Even a valid matching
+            // imported manifest must not authorize deletion of this new copy.
+            copy_new(&source, &path).unwrap();
+            fs::write(path.join("foreign-sentinel"), b"keep").unwrap();
+            let error = workspace
+                .remove_learning(kind, key, &observed, false)
+                .err()
+                .unwrap();
+            assert!(error.contains("changed"), "{error}");
+            assert_eq!(fs::read(path.join("foreign-sentinel")).unwrap(), b"keep");
+            assert_eq!(fs::read(&catalog).unwrap(), bytes);
+            observed = token(&workspace);
+            assert!(
+                workspace
+                    .remove_learning(kind, key, &observed, false)
+                    .is_err()
+            );
+            assert_eq!(fs::read(path.join("foreign-sentinel")).unwrap(), b"keep");
+            fs::rename(&path, path.with_file_name(format!("foreign-{index}"))).unwrap();
+            fs::rename(&original, &path).unwrap();
+        }
+        // The original observed registration can still be removed.
+        workspace
+            .remove_learning(RemovalKind::Course, &course, &observed, false)
+            .unwrap();
+        assert!(!authored.join(&course).exists());
+        assert!(!imported.join(&course).exists());
+        assert!(authored.join(&project).exists());
+        assert!(
+            workspace
+                .remove_learning(RemovalKind::Project, &project, &observed, false)
+                .is_err()
+        );
+        let refreshed = token(&workspace);
+        workspace
+            .remove_learning(RemovalKind::Project, &project, &refreshed, false)
+            .unwrap();
+    }
+
+    #[test]
+    fn removal_rejects_previously_absent_optional_or_required_copy() {
+        let (_dir, workspace, source) = fixture();
+        let course = workspace
+            .import_learning(source.clone(), true)
+            .unwrap()
+            .courses[0]
+            .key
+            .clone();
+        let authored = workspace.area(Area::Authored).unwrap();
+        let original = workspace.area(Area::Imported).unwrap().join(&course);
+        let observed = token(&workspace);
+        let unexpected = authored.join(&course);
+        fs::create_dir(&unexpected).unwrap();
+        fs::write(unexpected.join("foreign"), b"keep").unwrap();
+        assert!(
+            workspace
+                .remove_learning(RemovalKind::Course, &course, &observed, false)
+                .is_err()
+        );
+        assert_eq!(fs::read(unexpected.join("foreign")).unwrap(), b"keep");
+        fs::rename(&unexpected, authored.join("foreign")).unwrap();
+        let saved = original.with_file_name("saved-course");
+        fs::rename(&original, &saved).unwrap();
+        let missing = token(&workspace);
+        copy_new(&source, &original).unwrap();
+        assert!(
+            workspace
+                .remove_learning(RemovalKind::Course, &course, &missing, true)
+                .is_err()
+        );
+        assert!(original.join("course.json").exists());
+        assert!(saved.join("course.json").exists());
+        assert_eq!(workspace.library().unwrap().courses[0].key, course);
     }
 
     #[test]

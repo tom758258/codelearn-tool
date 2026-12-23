@@ -1,7 +1,8 @@
 export const en = {
   "Removal failed and not all workspace data could be restored. Inspect the retained locations.": "Removal failed and not all workspace data could be restored. Inspect the retained locations.",
   "Item is no longer registered. The removal reply was lost; check the workspace for retained data.": "Item is no longer registered. The removal reply was lost; check the workspace for retained data.",
-  "Removal result could not be confirmed. Restart or refresh the workspace before removing another item.": "Removal result could not be confirmed. Restart or refresh the workspace before removing another item.",
+  "Removal result could not be confirmed. Retry checking the workspace.": "Removal result could not be confirmed. Retry checking the workspace.",
+  "Retry checking the workspace": "Retry checking the workspace",
   "A registered copy is missing. Check the refreshed list and confirm again": "A registered copy is missing. Check the refreshed list and confirm again",
   "Cannot verify the registered workspace item": "Cannot verify the registered workspace item",
   "The current built-in course cannot be removed": "The current built-in course cannot be removed",

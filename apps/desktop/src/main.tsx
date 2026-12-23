@@ -27,6 +27,7 @@ function App() {
   const [settings, setSettings] = useState<Settings | null>(null)
   const [library, setLibrary] = useState<Library>({ courses: [], projects: [], workspace_token: "", protected_courses: [], missing_copies: [] })
   const [removalBlocked, setRemovalBlocked] = useState(false)
+  const pendingRemoval = useRef<{ reconcile: (next: Library) => boolean; cause: unknown } | null>(null)
   const [course, setCourse] = useState<{ key: string; data: Course; chapter: string; text: Record<string, string> } | null>(null)
   const [unit, setUnit] = useState<Unit | null>(null)
   const [documents, setDocuments] = useState<Record<string, OpenDocument>>({})
@@ -55,7 +56,7 @@ function App() {
   const dialog = useRef<HTMLDialogElement>(null)
   const answer = useRef<((choice: Choice) => void) | null>(null)
   const closeAction = useRef<() => void>(() => {})
-  const locked = busy || closing
+  const locked = busy || closing || removalBlocked
   const ready = settings !== null && settings.error === null
   const settingsError = settings?.error ? errorMessage(settings.error, 'Cannot load workspace settings.') : null
 
@@ -78,6 +79,19 @@ function App() {
     rememberCleanup([...view.cleanup_errors, ...(view.output?.cleanup_errors ?? [])])
   }
   async function syncEditor() {
+    // Reconcile a possibly committed deletion *before* touching old editor
+    // paths. If the catalog is unavailable, keep the model frozen for retry.
+    if (pendingRemoval.current) {
+      const pending = pendingRemoval.current
+      try {
+        const exists = pending.reconcile(await invoke<Library>('get_library'))
+        pendingRemoval.current = null
+        setError(exists ? errorMessage(pending.cause) : { key: 'Item is no longer registered. The removal reply was lost; check the workspace for retained data.', details: String(pending.cause) })
+      } catch (refreshError) {
+        setError({ key: 'Removal result could not be confirmed. Retry checking the workspace.', details: [String(pending.cause), String(refreshError)].join('\n') })
+        throw refreshError
+      }
+    }
     await updates.current
     for (const doc of Object.values(docs.current)) await invoke('set_editor_dirty', { relativePath: doc.relative_path, dirty: dirty(doc) })
   }
@@ -85,9 +99,9 @@ function App() {
     if (operating.current || closePending.current) return
     operating.current = true; setBusy(true); setActivity(label); setError(''); setMessage('')
     try { await syncEditor(); await action() }
-    catch (cause) { setError(errorMessage(cause)) }
+    catch (cause) { if (!pendingRemoval.current) setError(errorMessage(cause)) }
     finally {
-      try { await syncEditor(); await refreshCompile() } catch (cause) { setError(previous => previous || errorMessage(cause)) }
+      try { if (!pendingRemoval.current) { await syncEditor(); await refreshCompile() } } catch (cause) { setError(previous => previous || errorMessage(cause)) }
       operating.current = false; setBusy(false); setActivity('')
     }
   }
@@ -166,7 +180,7 @@ function App() {
     changeDocs({ ...docs.current, [path]: { ...opened, value: opened.content, generation: (docs.current[path]?.generation ?? 0) + 1 } })
   }
   function openFile(path: string) {
-    if (closePending.current) return
+    if (pendingRemoval.current || closePending.current) return
     if (docs.current[path]) { setActiveFile(path); return }
     void perform(async () => { await loadDocument(path); setActiveFile(path) })
   }
@@ -243,8 +257,9 @@ function App() {
           }
         }
         catch (refreshError) {
+          pendingRemoval.current = { reconcile, cause }
           setRemovalBlocked(true)
-          setError({ key: 'Removal result could not be confirmed. Restart or refresh the workspace before removing another item.', details: [String(cause), String(refreshError)].join('\n') })
+          setError({ key: 'Removal result could not be confirmed. Retry checking the workspace.', details: [String(cause), String(refreshError)].join('\n') })
           return
         }
         setError(errorMessage(cause))
@@ -254,7 +269,7 @@ function App() {
   function edit(path: string, value: string) {
     const current = docs.current[path]
     const session = activeSession.current
-    if (!current || closePending.current || (operating.current && session?.kind !== 'debug')) return
+    if (!current || pendingRemoval.current || closePending.current || (operating.current && session?.kind !== 'debug')) return
     const next = { ...current, value }
     changeDocs({ ...docs.current, [path]: next })
     if (dirty(next)) setCompilation(previous => ({ ...previous, build_valid: false }))
@@ -302,7 +317,7 @@ function App() {
     }
   }
   function startSession(kind: Session['kind']) {
-    if (operating.current || closePending.current || !unit) return
+    if (pendingRemoval.current || operating.current || closePending.current || !unit) return
     const session: Session = { id: crypto.randomUUID(), kind, done: Promise.resolve(), stopTask: null, submitted: false, settled: false, stopRequested: false }
     activeSession.current = session; setSessionKind(kind); setStopping(false); setRunOutput(null); setDebugView(null)
     session.done = perform(async () => {
@@ -362,7 +377,7 @@ function App() {
     finally { setDebugBusy(false) }
   }
   function toggleBreakpoint(file: string, line: number) {
-    if (closePending.current || closing || stopping || debugBusy || (busy && sessionKind !== 'debug')) return
+    if (pendingRemoval.current || closePending.current || closing || stopping || debugBusy || (busy && sessionKind !== 'debug')) return
     const exists = breakpoints.some(point => point.file === file && point.line === line)
     void (async () => {
       if (activeSession.current?.kind === 'debug') {
@@ -396,7 +411,7 @@ function App() {
         // CloseRequested event, whose asynchronous destroy failure cannot be
         // caught here. Never clear editor models before this final request.
         await getCurrentWindow().destroy()
-      } catch (cause) { setError(errorMessage(cause)) }
+      } catch (cause) { if (!pendingRemoval.current) setError(errorMessage(cause)) }
       finally {
         if (ownsOperation) { operating.current = false; setActivity('') }
         closePending.current = false; setClosing(false)
@@ -431,7 +446,8 @@ function App() {
     <header><img className="mark" src={codelearnIcon} alt="" /><div><h1>CodeLearn Tool</h1><p>{t("Read, write, and explore C.")}</p></div></header>
     <nav className="main-nav" aria-label={t("Main navigation")}>{(['Courses', 'Projects', 'Settings'] as const).map(item => <button key={item} aria-current={page === item ? 'page' : undefined} disabled={locked} onClick={() => switchPage(item)}>{t(item)}</button>)}</nav>
     <div role="status" className="activity">{activity ? messageText(activity, t) : message ? t(message) : null}</div>
-    {error && <div role="alert" className="error">{messageText(error, t)} {typeof error !== 'string' && error.details && <details open={locale === 'en' || error.key === 'Item removed, but some workspace data could not be deleted.' || error.key === 'Cannot remove course or project.' || error.key === 'Removal failed and not all workspace data could be restored. Inspect the retained locations.' || error.key === 'Item is no longer registered. The removal reply was lost; check the workspace for retained data.' || error.key === 'Removal result could not be confirmed. Restart or refresh the workspace before removing another item.'}><summary>{t('Technical details')}</summary><pre>{error.details}</pre></details>}</div>}
+    {error && <div role="alert" className="error">{messageText(error, t)} {typeof error !== 'string' && error.details && <details open={locale === 'en' || error.key === 'Item removed, but some workspace data could not be deleted.' || error.key === 'Cannot remove course or project.' || error.key === 'Removal failed and not all workspace data could be restored. Inspect the retained locations.' || error.key === 'Item is no longer registered. The removal reply was lost; check the workspace for retained data.' || error.key === 'Removal result could not be confirmed. Retry checking the workspace.'}><summary>{t('Technical details')}</summary><pre>{error.details}</pre></details>}</div>}
+    {removalBlocked && <button disabled={busy || closing} onClick={() => void perform(async () => {})}>{t('Retry checking the workspace')}</button>}
     {settingsError && <div role="alert" className="error">{t('Open Settings to choose an available workspace.')} {messageText(settingsError, t)} {messageDetails(settingsError) && <details open={locale === 'en'}><summary>{t('Technical details')}</summary><pre>{messageDetails(settingsError)}</pre></details>}</div>}
     {compilation.tool_errors.length > 0 && <div role="alert" className="error">{compilation.tool_errors.map((error, i) => { const notice = errorMessage(error, 'Tool validation failed.'); return <div key={i}><p>{messageText(notice, t)}</p>{messageDetails(notice) && <details open={locale === 'en'}><summary>{t('Technical details')}</summary><pre>{messageDetails(notice)}</pre></details>}</div> })}<p>{t("Review the selected tools in Settings.")}</p></div>}
     {cleanupWarnings.length > 0 && <section className="error" role="alert"><h3>{t("Cleanup needs attention")}</h3>{cleanupDetails()}</section>}

@@ -980,7 +980,12 @@ mod tests {
                         .is_err()
                 );
                 assert!(state.operate(|_| Ok(())).is_err());
-                desktop.remove_learning(RemovalKind::Project, &keys[1], &token, false)?;
+                let result =
+                    desktop.remove_learning(RemovalKind::Project, &keys[1], &token, false)?;
+                let token = serde_json::to_value(result.library).unwrap()["workspace_token"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned();
                 assert_eq!(desktop.unit.as_ref().unwrap().key, unit.key);
                 assert!(desktop.editors[&path].dirty);
                 desktop.save(&path, "int main(void) { return 0; }".into())?;
@@ -1064,7 +1069,19 @@ mod tests {
         state
             .operate(|mutex| {
                 let mut desktop = lock(mutex)?;
-                desktop.remove_learning(RemovalKind::Project, &keys[2], &token, false)?;
+                let view = desktop
+                    .workspace
+                    .library_view(desktop.workspace.library()?)?;
+                let token = serde_json::to_value(view).unwrap()["workspace_token"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned();
+                let result =
+                    desktop.remove_learning(RemovalKind::Project, &keys[2], &token, false)?;
+                let token = serde_json::to_value(result.library).unwrap()["workspace_token"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned();
                 assert!(desktop.view().build_valid);
                 let artifact = desktop
                     .current
