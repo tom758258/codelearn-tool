@@ -72,6 +72,10 @@ In **Projects**, choose **Import project** to copy an ordinary C project folder.
 
 在 **Projects** 選擇 **Import project**，複製一般 C 專案資料夾；來源不需要 CodeLearn 設定檔。在 **Compile sources** 選定主要 `.c`、其他 `.c` 與 Include 資料夾；只有一個 C 檔案的專案會自動選定。選擇保存於工作區管理資料，不寫入專案來源副本。不支援 Makefile/CMake 或多組建置目標。
 
+Use **Close course** in the course heading or **Close project** in the project toolbar to return to that page's welcome screen without exiting the app. Courses, project files, saved exercise copies, and compile settings remain available to reopen. If Run or Debug is active, Close requests Stop and waits for cleanup, then protects unsaved edits with Save / Discard / Cancel. Cancel keeps your work open; a stopped program or debugger does not restart. Close is unavailable during a standalone build, save, cleanup, or unresolved removal. If a close reply is lost and the original open files cannot be confirmed, other workspace operations stay blocked; **Retry closing** repeats only the already-approved close. It does not repeat saving, removal, or navigation.
+
+使用課程標題列的 **關閉課程** 或專案工具列的 **關閉專案**，可返回該頁面的歡迎畫面，不退出應用程式。課程、專案檔案、已儲存的練習副本及編譯設定保留，可直接重新開啟。若正在執行或除錯，關閉會要求停止並等待清理，再透過儲存／捨棄／取消保護未儲存修改。取消會保留工作畫面；已停止的程式或除錯程序不會自動重啟。獨立建置、儲存、清理或移除結果未確認期間，暫時不能關閉課程或專案。若關閉回覆遺失而無法確認原本開啟的檔案，其他工作區操作暫停；**重試關閉**只重試已確認的關閉，不會重複儲存、移除或切換頁面。
+
 Use **Remove** next to an imported course or project to permanently delete that item's workspace copies, including saved student edits and project compile settings. The current bundled course ID and version are protected; older versions can be removed. Save or discard the target's unsaved edits first, and wait for any compile/run/debug or other operation to finish. Cancel is the default. The external source remains unchanged, and re-importing creates fresh workspace copies. If removal cannot finish, the application reports the failure or the location of retained data; a committed removal with cleanup warnings still allows re-import. Removal is not a crash-safe transaction. If the removal result is unknown, **Retry checking the workspace** only refreshes the list. Already-open files from another item remain editable and savable; other workspace actions stay blocked. Closing still protects unsaved changes and requires confirmation of the unresolved result.
 
 使用匯入課程或專案旁的 **移除**，可永久刪除該項目的工作區副本、已儲存的學生修改及專案編譯設定。現行內建教材 ID 與版本受到保護，舊版本仍可移除。請先儲存或捨棄目標的未儲存修改，等待編譯、執行、除錯或其他操作完成；確認視窗預設取消。外部來源不變，重新匯入建立全新工作副本。移除未完成時，程式會回報失敗或殘留資料的位置；已更新清單但有清理警告的項目仍可重新匯入。移除不保證當機時的交易原子性。 若移除結果不明，**重試檢查工作區**只重新取得清單，不會重新移除；仍可編輯及儲存其他項目已開啟的檔案，其他工作區操作暫停。關閉程式仍會保護未儲存修改，且需確認尚未釐清的移除結果。
@@ -100,9 +104,9 @@ Each file tab keeps its own unsaved changes. Selecting a header does not change 
 
 **Build**、**Run**、**Debug** 先儲存目前練習／專案所有修改過的檔案。Run 與 Debug 在沒有有效編譯結果時自動建置；儲存或編譯失敗即停止，不會改執行舊的成功結果。同時只保留一份目前有效的編譯結果；切換操作單元、修改來源、編譯選擇、GCC 或工作區時使其失效。重用前會核對已掌握來源內容與選定的 GCC 檔案；不提供檔案監看或完整間接 Header 追蹤。
 
-**Standard input** supplies text once at startup, then closes. **Program output** shows final stdout/stderr, outcome, exit code, and errors. Run does not stream output or accept interactive input. Only one program or debugger is active; during Run the editor is read-only. **Stop** remains available during startup and execution. Other operations remain locked until waiting and cleanup finish. Running time is limited to **30 seconds**, with **25 MiB combined** stdout/stderr. Inputs and results stay in memory without history or uploads. Temporary working directories may disappear when their compilation is discarded; runtime input-file selection is not provided.
+**Standard input** supplies text once at startup, then closes. **Program output** shows final stdout/stderr, outcome, exit code, and errors. Run does not stream output or accept interactive input. Only one program or debugger is active; during Run the editor is read-only. **Stop** remains available during startup and execution. Apart from closing the current course or project, other operations remain locked until waiting and cleanup finish. Running time is limited to **30 seconds**, with **25 MiB combined** stdout/stderr. Inputs and results stay in memory without history or uploads. Temporary working directories may disappear when their compilation is discarded; runtime input-file selection is not provided.
 
-**Standard input** 於啟動時一次送出文字後關閉。**Program output** 顯示最終 stdout/stderr、結果、結束代碼及錯誤。Run 不即時串流輸出，也不接受互動輸入。同時僅允許一個執行或除錯程序；Run 期間編輯器唯讀。啟動及執行期間仍可按 **Stop**，其他操作須等候程序與清理完成才恢復。執行限制為 **30 秒**，stdout/stderr **合計 25 MiB**。輸入與結果僅留於記憶體，不建立歷史或上傳；編譯結果釋放後，暫存執行目錄可能消失，不提供執行輸入檔選擇。
+**Standard input** 於啟動時一次送出文字後關閉。**Program output** 顯示最終 stdout/stderr、結果、結束代碼及錯誤。Run 不即時串流輸出，也不接受互動輸入。同時僅允許一個執行或除錯程序；Run 期間編輯器唯讀。啟動及執行期間仍可按 **Stop**，除關閉目前課程或專案外，其他操作須等候程序與清理完成才恢復。執行限制為 **30 秒**，stdout/stderr **合計 25 MiB**。輸入與結果僅留於記憶體，不建立歷史或上傳；編譯結果釋放後，暫存執行目錄可能消失，不提供執行輸入檔選擇。
 
 ## Debugging and closing / 除錯與關閉
 
@@ -110,9 +114,9 @@ Choose **Debug** to stop at `main`. Click beside a line number to add/remove a b
 
 選擇 **Debug** 會停在 `main`。點擊行號旁可新增／移除斷點，並使用 **Continue**、**Step into**、**Step over**、**Step out** 或 **Pause**。暫停時可查看變數及呼叫堆疊，選擇堆疊項目可查看該層變數與可用來源。程式輸出與除錯訊息分開顯示。除錯期間編輯會要求停止、保留輸入，並等候清理完成才恢復其他操作。
 
-Closing during execution or debugging requests Stop and waits for completion. Unresolved cleanup problems require **Keep open / Close anyway** confirmation, followed by unsaved-change protection. Closing anyway acknowledges the warning; it does not repair cleanup or prove that every process exited. These controls cover ordinary window closing, not forced OS termination. Student programs have ordinary OS access: process supervision is **not a sandbox**.
+Closing the current course/project or application window during execution or debugging requests Stop and waits for completion. Unresolved cleanup problems require **Keep open / Close anyway** confirmation, followed by unsaved-change protection. Closing anyway acknowledges the warning; it does not repair cleanup or prove that every process exited. These controls cover ordinary window closing, not forced OS termination. Student programs have ordinary OS access: process supervision is **not a sandbox**.
 
-執行或除錯期間關閉視窗，會先要求停止並等待完成。尚未解決的清理問題須經 **Keep open / Close anyway** 確認，之後才處理未儲存內容。仍要關閉僅代表確認警告，不會修復清理或證明所有程序已退出。此保護適用一般關閉，不涵蓋作業系統強制終止。學生程式具有一般作業系統存取權，程序管理**不是沙箱**。
+執行或除錯期間關閉目前課程／專案或應用程式視窗，會先要求停止並等待完成。尚未解決的清理問題須經 **Keep open / Close anyway** 確認，之後才處理未儲存內容。仍要關閉僅代表確認警告，不會修復清理或證明所有程序已退出。此保護適用一般關閉，不涵蓋作業系統強制終止。學生程式具有一般作業系統存取權，程序管理**不是沙箱**。
 
 ## Main dependencies / 主要依賴
 
