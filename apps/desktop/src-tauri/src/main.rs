@@ -157,6 +157,11 @@ async fn get_compile_state(app: tauri::AppHandle) -> Result<View> {
 }
 
 #[tauri::command]
+async fn prepare_close(app: tauri::AppHandle) -> Result<View> {
+    with_desktop(app, |state| Ok(lock(state)?.prepare_close())).await
+}
+
+#[tauri::command]
 async fn set_compile_targets(app: tauri::AppHandle, targets: Targets) -> Result<View> {
     with_desktop(app, move |state| {
         let mut desktop = lock(state)?;
@@ -325,6 +330,7 @@ fn main() {
             save_authored_file,
             set_editor_dirty,
             get_compile_state,
+            prepare_close,
             set_compile_targets,
             discover_toolchains,
             assess_toolchain_setup,
