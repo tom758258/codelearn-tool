@@ -119,7 +119,7 @@ Closing during execution or debugging requests Stop and waits for completion. Un
 | Component / 元件 | Dependencies and purpose / 依賴與用途 |
 | --- | --- |
 | Desktop UI / 桌面介面 | React, TypeScript, Vite; Monaco Editor for local text editing; `react-markdown` for lesson text / 教材文字; `@tauri-apps/api` for commands and window events / 本機文字編輯、呼叫 Commands 與視窗事件 |
-| Desktop host / 桌面宿主 | Tauri 2; `tauri-plugin-dialog` and `@tauri-apps/plugin-dialog` for native selection / 原生選擇視窗 |
+| Desktop host / 桌面宿主 | Tauri 2.13; `tauri-plugin-dialog` and `@tauri-apps/plugin-dialog` for native selection / 原生選擇視窗 |
 | Workspace / 工作區 | `serde`, `serde_json` for local preferences; `tempfile` for settings/file replacement and write probes; `same-file` for cleanup ownership / 本機偏好、設定／檔案替換與寫入檢查、清理歸屬檢查 |
 | Filename transport / 檔名傳遞 | `percent-encoding` preserves native filename bytes between the UI and Rust / 保留 UI 與 Rust 之間傳遞的原始檔名位元組 |
 | Rust Core direct dependencies / Rust Core 直接依賴 | `same-file`, `tempfile`; Linux `libc`; Windows `windows-sys` for process and filesystem APIs / 程序及檔案系統 API |
@@ -148,9 +148,9 @@ Tauri 透過本機路徑依賴 Core。根目錄與 Tauri 各自追蹤獨立的 `
 
 ## Development / 開發
 
-Use Node.js **24**, npm, and stable Rust with rustfmt and Clippy. Target Windows x64 or Linux x64. Install the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform before building.
+Use Node.js **24**, npm, and stable Rust with rustfmt and Clippy (**Rust 1.94 or newer for Desktop**). Target Windows x64 or Linux x64. Install the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform before building.
 
-使用 Node.js **24**、npm，以及含 rustfmt 和 Clippy 的 stable Rust，目標平台為 Windows x64 或 Linux x64。建置前請安裝對應平台的 [Tauri 必要元件](https://v2.tauri.app/start/prerequisites/)。
+使用 Node.js **24**、npm，以及含 rustfmt 和 Clippy 的 stable Rust（**Desktop 需要 Rust 1.94 或更新版本**），目標平台為 Windows x64 或 Linux x64。建置前請安裝對應平台的 [Tauri 必要元件](https://v2.tauri.app/start/prerequisites/)。
 
 - **Windows:** MSVC Rust toolchain, Visual Studio C++ Build Tools with the Windows SDK, and Microsoft Edge WebView2 Runtime.
 - **Windows：** MSVC Rust 工具鏈、包含 Windows SDK 的 Visual Studio C++ Build Tools，以及 Microsoft Edge WebView2 Runtime。
