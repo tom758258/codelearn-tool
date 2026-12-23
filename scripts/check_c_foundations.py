@@ -50,34 +50,90 @@ SOLUTIONS_SECTION = "## 詳細解答（Detailed Solutions）"
 
 
 def question_headings(text: str, section: str, label: str) -> list[tuple[str, str]]:
-    """Inspect only the bundled course's formal question section, outside fences."""
+    """Inspect the bundled course's formal section and nonempty question bodies."""
     fence = None
+    fence_language = ""
+    fence_body: list[str] = []
+    comment = False
     found_section = False
-    headings = []
+    in_section = False
+    has_body = False
+    headings: list[tuple[str, str]] = []
+
+    def finish_question() -> None:
+        if headings:
+            assert has_body, f"{label}: empty body for {headings[-1][0]}"
+
     for line in text.splitlines():
         if fence is not None:
             closing = re.fullmatch(r" {0,3}([`~]+)[ \t]*", line)
             if closing and closing[1][0] == fence[0] and (
                 set(closing[1]) == {fence[0]} and len(closing[1]) >= len(fence)
             ):
+                if in_section and headings:
+                    code = "\n".join(fence_body)
+                    if fence_language == "c":
+                        # C examples containing only comments do not constitute an answer.
+                        code = re.sub(r"/\*[\s\S]*?\*/|//[^\n]*", "", code)
+                    has_body = has_body or bool(code.strip())
                 fence = None
+            else:
+                fence_body.append(line)
             continue
-        opening = re.match(r"^ {0,3}(`{3,}|~{3,})", line)
+
+        # Ignore invisible Markdown HTML comments, including multiline comments.
+        while comment or "<!--" in line:
+            if comment:
+                _, close, line = line.partition("-->")
+                if not close:
+                    break
+                comment = False
+            else:
+                before, _, after = line.partition("<!--")
+                _, close, remainder = after.partition("-->")
+                line = before + remainder
+                if not close:
+                    comment = True
+                    break
+
+        opening = re.match(r"^ {0,3}(`{3,}|~{3,})[ \t]*(.*)$", line)
         if opening:
             fence = opening[1]
+            fence_language = opening[2].strip().lower()
+            fence_body = []
             continue
         if line == section:
             assert not found_section, f"{label}: repeated section {section}"
             found_section = True
+            in_section = True
             continue
-        if not found_section:
+        if not in_section:
             continue
-        # Formal questions are level-three headings; other prose is not a question.
+        if re.match(r"^ {0,3}#{1,2}(?:[ \t]+|$)", line):
+            finish_question()
+            in_section = False
+            continue
+
+        # Formal questions are level-three headings; finishing a question also
+        # requires visible content, not just its heading.
         match = re.fullmatch(r"### (Q\d+|Challenge)｜(.+)", line)
         if match:
+            finish_question()
             headings.append((match[1], match[2]))
+            has_body = False
+        elif headings and line.strip():
+            stripped = line.strip()
+            if not (
+                re.match(r"^ {0,3}#{1,6}(?:[ \t]+|$)", line)
+                or re.fullmatch(r"([-*_])(?:[ \t]*\1){2,}", stripped)
+                or re.fullmatch(r"\*\*[^*]+[:：]\*\*", stripped)
+            ):
+                has_body = True
+
     assert fence is None, f"{label}: unterminated code fence"
     assert found_section, f"{label}: missing section {section}"
+    if in_section:
+        finish_question()
     return headings
 
 
