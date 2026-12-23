@@ -14,7 +14,7 @@ import './styles.css'
 
 type Choice = 'save' | 'discard' | 'cancel' | 'confirm'
 type Question = { kind: 'save' | 'cleanup' | 'reset' | 'removal-close'; text: MessageKey } | { kind: 'remove'; text: MessageKey; item: RemovalItem; missing: boolean }
-type Session = { id: string; kind: 'run' | 'debug'; done: Promise<void>; stopTask: Promise<void> | null; submitted: boolean; settled: boolean; stopRequested: boolean }
+type Session = { id: string; kind: 'run' | 'debug'; done: Promise<void>; stopTask: Promise<void> | null; submitted: boolean; settled: boolean; stopRequested: boolean; failure?: { key: MessageKey; details: string } }
 type CleanupWarning = { text: string; key?: MessageKey; directory?: string | null }
 type Reply<T> = { Ok: T } | { Err: string }
 const pause = (ms: number) => new Promise<void>(resolve => window.setTimeout(resolve, ms))
@@ -58,6 +58,7 @@ function App() {
   const answer = useRef<((choice: Choice) => void) | null>(null)
   const closeAction = useRef<() => void>(() => {})
   const locked = busy || closing || removalBlocked
+  const closeUnitDisabled = closing || removalBlocked || stopping || (busy && !sessionKind) || !!activeSession.current?.settled
   const retainedEditable = removalBlocked && pendingRemoval.current?.affectsUnit === false && !busy && !closing
   const ready = settings !== null && settings.error === null
   const settingsError = settings?.error ? errorMessage(settings.error, 'Cannot load workspace settings.') : null
@@ -346,6 +347,10 @@ function App() {
           if ('Err' in reply) throw new Error(reply.Err)
           const output = reply.Ok
           setRunOutput(output)
+          if (output.start_error || output.process_errors.length) session.failure = {
+            key: output.start_error ? 'Program could not start.' : 'Program process error.',
+            details: [output.start_error, ...output.process_errors].filter(Boolean).join('\n'),
+          }
           rememberCleanup(output.cleanup_errors, output.working_directory)
         } else {
           const polling = pollDebug(session)
@@ -354,6 +359,7 @@ function App() {
             try { reply = await invoke<Reply<DebugOutput>>('debug_program', { id: session.id, stdin, breakpoints }) }
             catch (cause) { reply = { Ok: await recoverDebug(session.id, cause) } }
             if ('Err' in reply) throw new Error(reply.Err)
+            if (reply.Ok.process_errors.length) session.failure = { key: 'Debugger process error.', details: reply.Ok.process_errors.join('\n') }
             rememberCleanup(reply.Ok.cleanup_errors)
             const status = await invoke<DebugStatus>('get_debug_state')
             if (status.id === session.id) setDebugView(status)
@@ -361,7 +367,7 @@ function App() {
         }
       } finally { session.settled = true; await session.stopTask }
     }, kind === 'run' ? 'Saving, building if needed, and running…' : 'Saving, building if needed, and starting debugger…').finally(() => {
-      session.settled = true; activeSession.current = null; setSessionKind(null); setStopping(false)
+      session.settled = true; activeSession.current = null; setSessionKind(null); setStopping(false); setDebugBusy(false)
     })
   }
   function stopSession(): Promise<void> {
@@ -380,23 +386,25 @@ function App() {
   }
   async function debugAction(action: DebugAction) {
     const session = activeSession.current
-    if (session?.kind !== 'debug' || session.stopRequested || debugBusy) return
+    if (session?.kind !== 'debug' || session.stopRequested || closePending.current || debugBusy) return
     setDebugBusy(true); setError('')
     try {
       await invoke('debug_action', { id: session.id, action })
       const status = await invoke<DebugStatus>('get_debug_state')
       if (activeSession.current === session && status.id === session.id) setDebugView(status)
-    } catch (cause) { setError(errorMessage(cause)); throw cause }
-    finally { setDebugBusy(false) }
+    } catch (cause) { if (activeSession.current === session) setError(errorMessage(cause)); throw cause }
+    finally { if (activeSession.current === session) setDebugBusy(false) }
   }
   function toggleBreakpoint(file: string, line: number) {
     if (pendingRemoval.current || closePending.current || closing || stopping || debugBusy || (busy && sessionKind !== 'debug')) return
     const exists = breakpoints.some(point => point.file === file && point.line === line)
     void (async () => {
-      if (activeSession.current?.kind === 'debug') {
+      const session = activeSession.current
+      if (session?.kind === 'debug') {
         if (debugView?.state !== 'Paused') { setError('Pause the program before changing breakpoints.'); return }
         const point = debugView.breakpoints.find(point => point.file === file && point.line === line)
         await debugAction(point ? { kind: 'remove_breakpoint', id: point.id } : { kind: 'add_breakpoint', file, line })
+        if (activeSession.current !== session) return
       }
       setBreakpoints(points => exists ? points.filter(point => point.file !== file || point.line !== line) : [...points, { file, line }])
     })().catch(() => {})
@@ -444,6 +452,47 @@ function App() {
       }
     })()
   }
+  function closeUnit(kind: 'course' | 'project') {
+    const session = activeSession.current
+    if (closePending.current || pendingRemoval.current || (operating.current && !session) || session?.stopRequested || session?.settled) return
+    if (kind === 'course' ? page !== 'Courses' || !course : page !== 'Projects' || unit?.key.kind !== 'project') return
+    closePending.current = true; setClosing(true)
+    void (async () => {
+      let ownsOperation = false
+      try {
+        if (session) { void stopSession(); await session.done }
+        if (operating.current || pendingRemoval.current) return
+        operating.current = true; ownsOperation = true; setActivity('Working…')
+        await syncEditor()
+        // Reuse the window-close preparation: releasing the artifact can
+        // reveal additional cleanup failures before any editor is discarded.
+        const view = await invoke<CompileState>('prepare_close')
+        setCompilation(view)
+        rememberCleanup([...view.cleanup_errors, ...(view.output?.cleanup_errors ?? [])])
+        if (pendingCleanup.current.length && await ask({ kind: 'cleanup', text: 'Close with unresolved cleanup problems?' }) !== 'confirm') return
+        if (!await leaveUnit(kind === 'course' ? 'Save changes before closing this course?' : 'Save changes before closing this project?')) return
+        if (kind === 'course') setCourse(null)
+        // open_unit(null) has committed. A subsequent refresh failure must
+        // not resurrect the old editor or leave the old compilation visible.
+        setCompilation(previous => ({ ...previous, targets: emptyCompile().targets, build_valid: false, output: null }))
+        setMessage('')
+        const failure: Session['failure'] | null = session?.failure ?? (runOutput && (runOutput.start_error || runOutput.process_errors.length) ? {
+          key: runOutput.start_error ? 'Program could not start.' : 'Program process error.',
+          details: [runOutput.start_error, ...runOutput.process_errors].filter(Boolean).join('\n'),
+        } : debugView?.output?.process_errors.length ? {
+          key: 'Debugger process error.', details: debugView.output.process_errors.join('\n'),
+        } : null)
+        if (failure) setError(previous => previous ? { key: failure.key, details: [failure.details, messageText(previous, t), messageDetails(previous)].filter(Boolean).join('\n') } : failure)
+        await refreshCompile()
+      } catch (cause) {
+        const notice = errorMessage(cause)
+        setError(previous => previous ? { key: typeof notice === 'string' ? notice : notice.key, params: typeof notice === 'string' ? undefined : notice.params, details: [messageDetails(notice), messageText(previous, t), messageDetails(previous)].filter(Boolean).join('\n') } : notice)
+      } finally {
+        if (ownsOperation) { operating.current = false; setActivity('') }
+        closePending.current = false; setClosing(false)
+      }
+    })()
+  }
   function resetExercise() {
     void perform(async () => {
       if (await ask({ kind: 'reset', text: 'Restore this exercise from its original course version? Saved and unsaved changes to its supplied files will be replaced. Other exercises and extra files will be kept.' }) !== 'confirm') return
@@ -465,7 +514,7 @@ function App() {
         if (choice === 'save') await saveAll()
       }
       await loadDocument(activeFile, true)
-    })} onBuild={() => void perform(async () => { await saveAll(); setRunOutput(null); setDebugView(null); setCompilation(await invoke<CompileState>('compile_sources')) }, 'Saving and building…')} onRun={() => startSession('run')} onDebug={() => startSession('debug')} onStop={() => void stopSession()} onReset={resetExercise} onDebugAction={action => void debugAction(action).catch(() => {})} />
+    })} onBuild={() => void perform(async () => { await saveAll(); setRunOutput(null); setDebugView(null); setCompilation(await invoke<CompileState>('compile_sources')) }, 'Saving and building…')} onRun={() => startSession('run')} onDebug={() => startSession('debug')} onStop={() => void stopSession()} onReset={resetExercise} onDebugAction={action => void debugAction(action).catch(() => {})} onCloseProject={() => closeUnit('project')} closeDisabled={closeUnitDisabled} />
   }
 
   return <main>
@@ -481,7 +530,7 @@ function App() {
     {settingsError && <div role="alert" className="error">{t('Open Settings to choose an available workspace.')} {messageText(settingsError, t)} {messageDetails(settingsError) && <details open={locale === 'en'}><summary>{t('Technical details')}</summary><pre>{messageDetails(settingsError)}</pre></details>}</div>}
     {compilation.tool_errors.length > 0 && <div role="alert" className="error">{compilation.tool_errors.map((error, i) => { const notice = errorMessage(error, 'Tool validation failed.'); return <div key={i}><p>{messageText(notice, t)}</p>{messageDetails(notice) && <details open={locale === 'en'}><summary>{t('Technical details')}</summary><pre>{messageDetails(notice)}</pre></details>}</div> })}<p>{t("Review the selected tools in Settings.")}</p></div>}
     {cleanupWarnings.length > 0 && <section className="error" role="alert"><h3>{t("Cleanup needs attention")}</h3>{cleanupDetails()}</section>}
-    {page === 'Courses' && <div className="learning-layout"><aside className="library"><h2>{t("Courses")}</h2><button disabled={locked || !ready} onClick={() => importFolder(true)}>{t("Import course")}</button><ul>{library.courses.map(item => <li className="library-item" key={item.key}><button disabled={locked} aria-pressed={course?.key === item.key} onClick={() => openCourse(item.key)}>{item.title}<small>{t('Version')} {item.version}</small></button>{!library.protected_courses.includes(item.key) && <button className="remove-item" disabled={locked || !ready || removalBlocked} aria-label={t('Remove {name}', { name: item.title })} onClick={() => removeItem({ kind: 'course', ...item })}>{t('Remove')}</button>}</li>)}</ul>{!library.courses.length && <p className="hint">{t("Import a complete course folder to start reading.")}</p>}{course && <><h3>{t("Chapters")}</h3><ol>{course.data.chapters.map(chapter => <li key={chapter.id}><button disabled={locked} aria-pressed={course.chapter === chapter.id} onClick={() => void perform(async () => { if (await leaveUnit('Save changes before changing chapters?')) await showChapter(course.key, course.data, chapter.id) })}>{chapter.title}</button></li>)}</ol></>}</aside><article className="notebook">{course ? <><h2>{course.data.title}</h2><p className="hint">{t('Version')} {course.data.version}</p>{course.data.chapters.find(chapter => chapter.id === course.chapter)?.blocks.map(block => <div key={block.id} className="notebook-block">{block.kind === 'content' ? <CourseText location={{ course: course.key, chapter: course.chapter, block: block.id }} courseId={course.data.id} text={course.text[block.id] ?? ''} /> : unit?.key.kind === 'course' && unit.key.course === course.key && unit.key.chapter === course.chapter && unit.key.block === block.id ? editorPanel() : <section className="exercise-card"><h3>{block.title}</h3><p>{block.files.join(' · ')}</p><button disabled={locked} onClick={() => void perform(() => activate({ kind: 'course', course: course.key, chapter: course.chapter, block: block.id }))}>{t("Open exercise")}</button></section>}</div>)}</> : <section className="welcome"><h2>{t("Learn one step at a time")}</h2><p>{t("Choose a course to read its lessons and try the exercises. Your saved work stays separate from the original course.")}</p></section>}</article></div>}
+    {page === 'Courses' && <div className="learning-layout"><aside className="library"><h2>{t("Courses")}</h2><button disabled={locked || !ready} onClick={() => importFolder(true)}>{t("Import course")}</button><ul>{library.courses.map(item => <li className="library-item" key={item.key}><button disabled={locked} aria-pressed={course?.key === item.key} onClick={() => openCourse(item.key)}>{item.title}<small>{t('Version')} {item.version}</small></button>{!library.protected_courses.includes(item.key) && <button className="remove-item" disabled={locked || !ready || removalBlocked} aria-label={t('Remove {name}', { name: item.title })} onClick={() => removeItem({ kind: 'course', ...item })}>{t('Remove')}</button>}</li>)}</ul>{!library.courses.length && <p className="hint">{t("Import a complete course folder to start reading.")}</p>}{course && <><h3>{t("Chapters")}</h3><ol>{course.data.chapters.map(chapter => <li key={chapter.id}><button disabled={locked} aria-pressed={course.chapter === chapter.id} onClick={() => void perform(async () => { if (await leaveUnit('Save changes before changing chapters?')) await showChapter(course.key, course.data, chapter.id) })}>{chapter.title}</button></li>)}</ol></>}</aside><article className="notebook">{course ? <><div className="unit-title"><h2>{course.data.title}</h2><button disabled={closeUnitDisabled} onClick={() => closeUnit('course')}>{t("Close course")}</button></div><p className="hint">{t('Version')} {course.data.version}</p>{course.data.chapters.find(chapter => chapter.id === course.chapter)?.blocks.map(block => <div key={block.id} className="notebook-block">{block.kind === 'content' ? <CourseText location={{ course: course.key, chapter: course.chapter, block: block.id }} courseId={course.data.id} text={course.text[block.id] ?? ''} /> : unit?.key.kind === 'course' && unit.key.course === course.key && unit.key.chapter === course.chapter && unit.key.block === block.id ? editorPanel() : <section className="exercise-card"><h3>{block.title}</h3><p>{block.files.join(' · ')}</p><button disabled={locked} onClick={() => void perform(() => activate({ kind: 'course', course: course.key, chapter: course.chapter, block: block.id }))}>{t("Open exercise")}</button></section>}</div>)}</> : <section className="welcome"><h2>{t("Learn one step at a time")}</h2><p>{t("Choose a course to read its lessons and try the exercises. Your saved work stays separate from the original course.")}</p></section>}</article></div>}
     {page === 'Projects' && <div className="learning-layout"><aside className="library"><h2>{t("Projects")}</h2><button disabled={locked || !ready} onClick={() => importFolder(false)}>{t("Import project")}</button><ul>{library.projects.map(project => <li className="library-item" key={project.key}><button disabled={locked} aria-pressed={unit?.key.kind === 'project' && unit.key.project === project.key} onClick={() => void perform(() => activate({ kind: 'project', project: project.key }))}>{project.title}</button><button className="remove-item" disabled={locked || !ready || removalBlocked} aria-label={t('Remove {name}', { name: project.title })} onClick={() => removeItem({ kind: 'project', ...project })}>{t('Remove')}</button></li>)}</ul><p className="hint">{t("Import a complete C project folder. Compile sources are remembered for each project.")}</p></aside><article>{unit?.key.kind === 'project' ? editorPanel() : <section className="welcome"><h2>{t("Work on a C project")}</h2><p>{t("Choose a project to edit, build, run, and debug your working copy.")}</p></section>}</article></div>}
     {page === 'Settings' && !settings && <div className="settings-page"><AppearanceSettings /></div>}
     {page === 'Settings' && settings && <SettingsPanel settings={settings} compilation={compilation} locked={locked} ready={ready} perform={perform} onCompilation={setCompilation} onApply={async preferences => {

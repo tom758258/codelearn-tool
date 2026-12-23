@@ -145,6 +145,10 @@ code { overflow-wrap: anywhere; }
 .editor-panel, .toolchain-panel, .compile-panel, .run-panel, .output-panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 18px; margin-top: 20px; min-width: 0; }
 .run-panel textarea { display: block; width: 100%; resize: vertical; margin-bottom: 12px; color: inherit; background: var(--panel); }
 .editor-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.unit-title { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.unit-title > :is(h2, h3) { flex: 1 1 10rem; min-width: 0; overflow-wrap: anywhere; }
+.unit-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-left: auto; max-width: 100%; }
+.unit-title > button { margin-left: auto; }
 .code-editor { height: 380px; border: 1px solid var(--border); }
 select { font: inherit; border: 1px solid var(--control-border); border-radius: 6px; padding: 8px; background: var(--panel); color: inherit; }
 .tools, .source-list { list-style: none; padding: 0; }

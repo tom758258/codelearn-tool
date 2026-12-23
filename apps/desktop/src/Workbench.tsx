@@ -32,6 +32,7 @@ type Props = {
   onStdin: (text: string) => void; onOpen: (path: string) => void; onEdit: (path: string, text: string) => void
   onBreakpoint: (file: string, line: number) => void; onTargets: (targets: Targets) => void
   onSave: () => void; onReload: () => void; onBuild: () => void; onRun: () => void; onDebug: () => void
+  onCloseProject: () => void; closeDisabled: boolean
   onStop: () => void; onReset: () => void; onDebugAction: (action: DebugAction) => void
 }
 
@@ -52,7 +53,7 @@ export default function Workbench(props: Props) {
   }, [stoppedFile, stoppedLine])
 
   return <section className="editor-panel" aria-label={t('Edit {filename}', { filename: unit.title })}>
-    <div className="editor-toolbar"><h3>{unit.title}</h3><span className="status">{hasDirty ? t("Unsaved changes") : t("Saved")}</span></div>
+    <div className="editor-toolbar unit-title"><h3>{unit.title}</h3><div className="unit-actions"><span className="status">{hasDirty ? t("Unsaved changes") : t("Saved")}</span>{unit.key.kind === 'project' && <button disabled={props.closeDisabled} onClick={props.onCloseProject}>{t("Close project")}</button>}</div></div>
     {unit.key.kind === 'project' && <details className="compile-settings" open={!targets.primary}>
       <summary>{t("Compile sources")}</summary><fieldset disabled={locked}>
         <label htmlFor="primary-source">{t("Main C file")}</label><select id="primary-source" value={targets.primary ?? ''} onChange={event => props.onTargets({ ...targets, primary: event.target.value || null, additional: targets.additional.filter(path => path !== event.target.value) })}>
