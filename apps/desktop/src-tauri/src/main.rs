@@ -11,7 +11,10 @@ use codelearn_tool_core::{build, toolchain};
 use compile::{Desktop, DesktopState, Document, Targets, ToolKind, View, lock};
 use std::{path::PathBuf, sync::Mutex};
 use tauri::Manager;
-use workspace::{Course, Library, Preferences, Result, Settings, Unit, UnitKey, Workspace};
+use workspace::{
+    Course, LibraryView, Preferences, RemovalKind, RemovalResult, Result, Settings, Unit, UnitKey,
+    Workspace,
+};
 
 async fn with_desktop<T: Send + 'static>(
     app: tauri::AppHandle,
@@ -28,22 +31,50 @@ async fn get_workspace_settings(app: tauri::AppHandle) -> Result<Settings> {
 }
 
 #[tauri::command]
-async fn get_library(app: tauri::AppHandle) -> Result<Library> {
-    with_desktop(app, |state| lock(state)?.workspace.library()).await
-}
-
-#[tauri::command]
-async fn import_learning(app: tauri::AppHandle, source: PathBuf, course: bool) -> Result<Library> {
-    with_desktop(app, move |state| {
-        lock(state)?.workspace.import_learning(source, course)
+async fn get_library(app: tauri::AppHandle) -> Result<LibraryView> {
+    with_desktop(app, |state| {
+        let desktop = lock(state)?;
+        desktop.workspace.library_view(desktop.workspace.library()?)
     })
     .await
 }
 
 #[tauri::command]
-async fn ensure_builtin_course(app: tauri::AppHandle) -> Result<Library> {
+async fn import_learning(
+    app: tauri::AppHandle,
+    source: PathBuf,
+    course: bool,
+) -> Result<LibraryView> {
+    with_desktop(app, move |state| {
+        let desktop = lock(state)?;
+        desktop
+            .workspace
+            .library_view(desktop.workspace.import_learning(source, course)?)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn ensure_builtin_course(app: tauri::AppHandle) -> Result<LibraryView> {
     with_desktop(app, |state| {
-        bundled_course::ensure_builtin_course(&lock(state)?.workspace)
+        let desktop = lock(state)?;
+        desktop
+            .workspace
+            .library_view(bundled_course::ensure_builtin_course(&desktop.workspace)?)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn remove_learning(
+    app: tauri::AppHandle,
+    kind: RemovalKind,
+    key: String,
+    workspace_token: String,
+    allow_missing: bool,
+) -> Result<RemovalResult> {
+    with_desktop(app, move |state| {
+        lock(state)?.remove_learning(kind, &key, &workspace_token, allow_missing)
     })
     .await
 }
@@ -318,6 +349,7 @@ fn main() {
             get_workspace_settings,
             get_library,
             import_learning,
+            remove_learning,
             ensure_builtin_course,
             get_course,
             get_course_content,

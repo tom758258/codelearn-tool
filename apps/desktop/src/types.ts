@@ -19,7 +19,13 @@ export type CompileState = {
   cleanup_errors: string[]
   tool_errors: string[]
 }
+export type RemovalKind = "course" | "project"
+export type RemovalItem = { kind: RemovalKind; key: string; title: string; version?: string }
+export type RemovalResult = { library: Library; warnings: string[] }
 export type Library = {
+  workspace_token: string
+  protected_courses: string[]
+  missing_copies: string[]
   courses: { key: string; id: string; version: string; title: string }[]
   projects: { key: string; title: string; targets: Targets }[]
 }

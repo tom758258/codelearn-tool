@@ -3,14 +3,19 @@
 use percent_encoding::{NON_ALPHANUMERIC, percent_decode_str, percent_encode};
 use serde::{Deserialize, Serialize};
 use std::{
+    cell::RefCell,
     ffi::OsString,
     fs::{self, File, Metadata, OpenOptions},
     io::{self, Write},
     path::{Component, Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
 mod learning;
-pub use learning::{Course, Library, Unit, UnitKey};
+pub use learning::{Course, Library, LibraryView, RemovalKind, RemovalResult, Unit, UnitKey};
 
 pub type Result<T> = std::result::Result<T, String>;
 
@@ -35,6 +40,64 @@ struct SavedSettings {
 struct Roots {
     workspace: PathBuf,
     temp: PathBuf,
+    // Removal must not trust a different directory occupying a former data root.
+    identities: Arc<Vec<(PathBuf, RemovalIdentity)>>,
+    token: String,
+}
+
+// On Windows an open descendant handle prevents a containing directory rename,
+// even when opened with FILE_SHARE_DELETE. Capture the stable filesystem ID
+// through a short-lived handle instead. Unix keeps the original inode pinned.
+#[cfg(unix)]
+type RemovalIdentity = same_file::Handle;
+
+#[cfg(windows)]
+#[derive(PartialEq, Eq)]
+#[repr(C)]
+struct RemovalIdentity {
+    volume: u64,
+    file_id: [u8; 16],
+}
+
+#[cfg(windows)]
+impl RemovalIdentity {
+    fn from_path(path: impl AsRef<Path>) -> io::Result<Self> {
+        use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetFileInformationByHandleEx(
+                file: std::os::windows::io::RawHandle,
+                class: i32,
+                info: *mut std::ffi::c_void,
+                size: u32,
+            ) -> i32;
+        }
+        // FILE_FLAG_BACKUP_SEMANTICS permits opening a directory; don't follow
+        // a reparse point at the final path component.
+        let file = OpenOptions::new()
+            .access_mode(0x80)
+            .share_mode(7)
+            .custom_flags(0x0200_0000 | 0x0020_0000)
+            .open(path)?;
+        let mut info = Self {
+            volume: 0,
+            file_id: [0; 16],
+        };
+        // SAFETY: the handle is owned by file, and FILE_ID_INFO (class 18)
+        // exactly matches the C-layout writable buffer above.
+        let ok = unsafe {
+            GetFileInformationByHandleEx(
+                file.as_raw_handle(),
+                18,
+                (&mut info as *mut Self).cast(),
+                std::mem::size_of::<Self>() as u32,
+            )
+        };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(info)
+    }
 }
 
 #[derive(Serialize)]
@@ -84,6 +147,7 @@ pub struct Workspace {
     default_temp: PathBuf,
     preferences: Preferences,
     active: Result<Roots>,
+    observed_library: RefCell<Option<learning::ObservedLibrary>>,
     pub gcc: Option<PathBuf>,
     pub gdb: Option<PathBuf>,
 }
@@ -103,6 +167,7 @@ impl Workspace {
             default_temp,
             preferences: Preferences::default(),
             active: Err("[codelearn:workspace-unready] Workspace is not ready".into()),
+            observed_library: RefCell::new(None),
             gcc: None,
             gdb: None,
         };
@@ -165,7 +230,35 @@ impl Workspace {
             safe_directory(&path)?;
             writable(&path)?;
         }
-        Ok(Roots { workspace, temp })
+        let identities = [
+            &workspace,
+            &workspace.join("Imported"),
+            &workspace.join("Authored"),
+            &workspace.join("Library"),
+        ]
+        .into_iter()
+        .map(|path| {
+            Ok((
+                path.clone(),
+                RemovalIdentity::from_path(path).map_err(|e| e.to_string())?,
+            ))
+        })
+        .collect::<Result<Vec<_>>>()?;
+        static NEXT_WORKSPACE: AtomicU64 = AtomicU64::new(0);
+        let token = format!(
+            "{:x}-{:x}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_err(|e| e.to_string())?
+                .as_nanos(),
+            NEXT_WORKSPACE.fetch_add(1, Ordering::Relaxed)
+        );
+        Ok(Roots {
+            workspace,
+            temp,
+            identities: Arc::new(identities),
+            token,
+        })
     }
 
     pub fn apply(&mut self, preferences: Preferences) -> Result<Settings> {
@@ -173,6 +266,7 @@ impl Workspace {
         self.persist_settings(&preferences, &self.gcc, &self.gdb)?;
         self.preferences = preferences;
         self.active = Ok(roots);
+        *self.observed_library.get_mut() = None;
         Ok(self.settings())
     }
 

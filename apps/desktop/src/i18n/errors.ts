@@ -2,6 +2,11 @@ import { invoke as tauriInvoke } from '@tauri-apps/api/core'
 import type { DisplayMessage, MessageKey } from './index'
 
 const known: Record<string, MessageKey> = {
+  "remove-rollback": "Removal failed and not all workspace data could be restored. Inspect the retained locations.",
+  "remove-dirty": "Save or discard changes to this item before removing it",
+  "remove-builtin": "The current built-in course cannot be removed",
+  "remove-invalid": "Cannot verify the registered workspace item",
+  "remove-missing": "A registered copy is missing. Check the refreshed list and confirm again",
   "file-external-change": "The file changed outside the editor. Your edits are still open; reload only if you want to discard them",
   "file-readonly": "The file is read-only. Your edits have not been saved",
   "file-save-race": "The file changed while saving. Your edits have not been saved",
@@ -44,6 +49,7 @@ const known: Record<string, MessageKey> = {
 }
 const operations: Record<string, MessageKey> = {
   get_course: 'Cannot load course.', get_course_content: 'Cannot load course.',
+  remove_learning: 'Cannot remove course or project.',
   import_learning: 'Cannot import course or project.', open_unit: 'Cannot open exercise or project.',
   read_authored_file: 'Cannot read file.', save_authored_file: 'Cannot save file.',
   reset_exercise: 'Cannot reset exercise.', apply_workspace_settings: 'Cannot apply workspace settings.',

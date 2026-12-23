@@ -27,7 +27,7 @@ function statusText(status: string, t: (key: MessageKey) => string) {
 }
 type Props = {
   unit: Unit; documents: Record<string, OpenDocument>; activeFile: string; compilation: CompileState
-  locked: boolean; debugEditable: boolean; sessionKind: 'run' | 'debug' | null; stopping: boolean; debugBusy: boolean
+  locked: boolean; retainedEditable: boolean; debugEditable: boolean; sessionKind: 'run' | 'debug' | null; stopping: boolean; debugBusy: boolean
   breakpoints: Breakpoint[]; runOutput: RunOutput | null; debugView: DebugStatus | null; stdin: string
   onStdin: (text: string) => void; onOpen: (path: string) => void; onEdit: (path: string, text: string) => void
   onBreakpoint: (file: string, line: number) => void; onTargets: (targets: Targets) => void
@@ -37,7 +37,7 @@ type Props = {
 
 export default function Workbench(props: Props) {
   const { t, locale } = useI18n()
-  const { unit, documents, activeFile, compilation, locked, debugEditable, sessionKind, stopping, debugBusy, breakpoints, runOutput, debugView } = props
+  const { unit, documents, activeFile, compilation, locked, retainedEditable, debugEditable, sessionKind, stopping, debugBusy, breakpoints, runOutput, debugView } = props
   const [selectedFrame, setSelectedFrame] = useState(0)
   const hasDirty = Object.values(documents).some(doc => doc.value !== doc.content)
   const paused = debugView?.active && debugView.state === 'Paused' && !stopping
@@ -62,11 +62,11 @@ export default function Workbench(props: Props) {
         <p>{t("Include folders")}</p>{unit.directories.map(folder => <label className="check" key={folder.relative_path}><input type="checkbox" checked={targets.includes.includes(folder.relative_path)} onChange={event => props.onTargets({ ...targets, includes: event.target.checked ? [...targets.includes, folder.relative_path] : targets.includes.filter(path => path !== folder.relative_path) })} />{folder.name}</label>)}
       </fieldset></details>}
     <div className="file-tabs" role="tablist" aria-label={t("Source files")}>{unit.files.map(file => <button key={file.relative_path} role="tab" aria-selected={activeFile === file.relative_path} disabled={locked && !documents[file.relative_path]} onClick={() => props.onOpen(file.relative_path)}>{file.name}{documents[file.relative_path] && documents[file.relative_path].value !== documents[file.relative_path].content ? ' *' : ''}</button>)}</div>
-    {Object.values(documents).map(doc => <div key={`${doc.relative_path}:${doc.generation}`} hidden={activeFile !== doc.relative_path}><Editor initialValue={doc.value} filename={unit.files.find(file => file.relative_path === doc.relative_path)?.name ?? doc.display_path} readOnly={locked && !debugEditable} onChange={value => props.onEdit(doc.relative_path, value)} breakpoints={breakpoints.filter(point => point.file === doc.relative_path).map(point => point.line)} currentLine={paused && frame?.file === doc.relative_path ? frame.line ?? undefined : undefined} onBreakpoint={line => props.onBreakpoint(doc.relative_path, line)} /></div>)}
+    {Object.values(documents).map(doc => <div key={`${doc.relative_path}:${doc.generation}`} hidden={activeFile !== doc.relative_path}><Editor initialValue={doc.value} filename={unit.files.find(file => file.relative_path === doc.relative_path)?.name ?? doc.display_path} readOnly={locked && !debugEditable && !retainedEditable} onChange={value => props.onEdit(doc.relative_path, value)} breakpoints={breakpoints.filter(point => point.file === doc.relative_path).map(point => point.line)} currentLine={paused && frame?.file === doc.relative_path ? frame.line ?? undefined : undefined} onBreakpoint={line => props.onBreakpoint(doc.relative_path, line)} /></div>)}
     {!activeFile && <p className="empty">{t("Choose a source file to edit.")}</p>}
     <p className="hint">{t("Click beside a line number to add or remove a breakpoint. Editing during debugging stops the program and keeps your changes.")}</p>
     <div className="actions">
-      <button disabled={locked || !hasDirty} onClick={props.onSave}>{t("Save")}</button>
+      <button disabled={(locked && !retainedEditable) || !hasDirty} onClick={props.onSave}>{t("Save")}</button>
       <button disabled={locked || !activeFile} onClick={props.onReload}>{t("Reload file")}</button>
       <button disabled={!canBuild} onClick={props.onBuild}>{t("Build")}</button>
       <button className="primary" disabled={!canBuild} onClick={props.onRun}>{t("Run")}</button>

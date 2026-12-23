@@ -8,12 +8,12 @@ import { open } from '@tauri-apps/plugin-dialog'
 import CourseText from './CourseText'
 import Workbench from './Workbench'
 import SettingsPanel, { AppearanceSettings } from './SettingsPanel'
-import type { Breakpoint, CompileState, Course, DebugAction, DebugOutput, DebugStatus, Document, Library, OpenDocument, RunOutput, RunStatus, Settings, Targets, Unit, UnitKey } from './types'
+import type { Breakpoint, CompileState, Course, DebugAction, DebugOutput, DebugStatus, Document, Library, OpenDocument, RemovalItem, RemovalResult, RunOutput, RunStatus, Settings, Targets, Unit, UnitKey } from './types'
 import codelearnIcon from '../src-tauri/icons/codelearn-icon.png'
 import './styles.css'
 
 type Choice = 'save' | 'discard' | 'cancel' | 'confirm'
-type Question = { kind: 'save' | 'cleanup' | 'reset'; text: MessageKey }
+type Question = { kind: 'save' | 'cleanup' | 'reset' | 'removal-close'; text: MessageKey } | { kind: 'remove'; text: MessageKey; item: RemovalItem; missing: boolean }
 type Session = { id: string; kind: 'run' | 'debug'; done: Promise<void>; stopTask: Promise<void> | null; submitted: boolean; settled: boolean; stopRequested: boolean }
 type CleanupWarning = { text: string; key?: MessageKey; directory?: string | null }
 type Reply<T> = { Ok: T } | { Err: string }
@@ -25,7 +25,10 @@ function App() {
   const { t, locale } = useI18n()
   const [page, setPage] = useState<'Courses' | 'Projects' | 'Settings'>('Courses')
   const [settings, setSettings] = useState<Settings | null>(null)
-  const [library, setLibrary] = useState<Library>({ courses: [], projects: [] })
+  const [library, setLibrary] = useState<Library>({ courses: [], projects: [], workspace_token: "", protected_courses: [], missing_copies: [] })
+  const [removalNotice, setRemovalNotice] = useState<DisplayMessage | ''>('')
+  const removalBlocked = !!removalNotice
+  const pendingRemoval = useRef<{ reconcile: (next: Library) => boolean; cause: unknown; affectsUnit: boolean } | null>(null)
   const [course, setCourse] = useState<{ key: string; data: Course; chapter: string; text: Record<string, string> } | null>(null)
   const [unit, setUnit] = useState<Unit | null>(null)
   const [documents, setDocuments] = useState<Record<string, OpenDocument>>({})
@@ -54,7 +57,8 @@ function App() {
   const dialog = useRef<HTMLDialogElement>(null)
   const answer = useRef<((choice: Choice) => void) | null>(null)
   const closeAction = useRef<() => void>(() => {})
-  const locked = busy || closing
+  const locked = busy || closing || removalBlocked
+  const retainedEditable = removalBlocked && pendingRemoval.current?.affectsUnit === false && !busy && !closing
   const ready = settings !== null && settings.error === null
   const settingsError = settings?.error ? errorMessage(settings.error, 'Cannot load workspace settings.') : null
 
@@ -76,28 +80,52 @@ function App() {
     setCompilation(view)
     rememberCleanup([...view.cleanup_errors, ...(view.output?.cleanup_errors ?? [])])
   }
+  async function reconcileRemoval(): Promise<boolean> {
+    const pending = pendingRemoval.current
+    if (!pending) return true
+    try {
+      const exists = pending.reconcile(await invoke<Library>('get_library'))
+      pendingRemoval.current = null
+      setError(exists ? errorMessage(pending.cause) : { key: 'Item is no longer registered. The removal reply was lost; check the workspace for retained data.', details: String(pending.cause) })
+      return true
+    } catch (refreshError) {
+      setRemovalNotice({ key: 'Removal result could not be confirmed. Retry checking the workspace.', details: [String(pending.cause), String(refreshError)].join('\n') })
+      return false
+    }
+  }
   async function syncEditor() {
     await updates.current
     for (const doc of Object.values(docs.current)) await invoke('set_editor_dirty', { relativePath: doc.relative_path, dirty: dirty(doc) })
   }
-  async function perform(action: () => Promise<void>, label: DisplayMessage = 'Working…') {
-    if (operating.current || closePending.current) return
+  async function perform(action: () => Promise<void>, label: DisplayMessage = 'Working…', mode: 'normal' | 'retry' | 'save' = 'normal') {
+    const pending = pendingRemoval.current
+    if (operating.current || closePending.current || (pending && mode !== 'retry' && (mode !== 'save' || pending.affectsUnit))) return
     operating.current = true; setBusy(true); setActivity(label); setError(''); setMessage('')
-    try { await syncEditor(); await action() }
+    try {
+      // Retry only checks the catalog. Saving a non-target's already-open
+      // documents must not depend on the catalog becoming readable again.
+      if (mode === 'retry' && !await reconcileRemoval()) return
+      await syncEditor()
+      await action()
+    }
     catch (cause) { setError(errorMessage(cause)) }
     finally {
-      try { await syncEditor(); await refreshCompile() } catch (cause) { setError(previous => previous || errorMessage(cause)) }
+      try {
+        if (!pendingRemoval.current || (mode === 'save' && !pendingRemoval.current.affectsUnit)) {
+          await syncEditor(); await refreshCompile()
+        }
+      } catch (cause) { setError(previous => previous || errorMessage(cause)) }
       operating.current = false; setBusy(false); setActivity('')
     }
   }
 
   async function refreshCoursesWithBuiltIn() {
     try {
-      setLibrary(await invoke<Library>('ensure_builtin_course'))
+      setLibrary(await invoke<Library>('ensure_builtin_course')); setRemovalNotice('')
     } catch (cause) {
       // A failed built-in import must not hide already imported courses or projects.
       setError({ key: "Built-in course could not be loaded", details: String(cause) })
-      setLibrary(await invoke<Library>('get_library'))
+      setLibrary(await invoke<Library>('get_library')); setRemovalNotice('')
     }
   }
   useEffect(() => {
@@ -117,7 +145,12 @@ function App() {
     void stop.then(unlisten => { if (disposed) unlisten() }).catch(cause => setError(errorMessage(cause)))
     return () => { disposed = true; void stop.then(unlisten => unlisten()).catch(() => {}) }
   }, [])
-  useEffect(() => { if (question && !dialog.current?.open) dialog.current?.showModal() }, [question])
+  useEffect(() => {
+    if (question && !dialog.current?.open) {
+      dialog.current?.showModal()
+      if (question.kind === 'remove' || question.kind === 'removal-close') dialog.current?.querySelector<HTMLButtonElement>('[data-cancel]')?.focus({ preventScroll: true })
+    }
+  }, [question])
   function ask(value: Question) {
     setQuestion(value)
     return new Promise<Choice>(resolve => { answer.current = resolve })
@@ -160,8 +193,9 @@ function App() {
     changeDocs({ ...docs.current, [path]: { ...opened, value: opened.content, generation: (docs.current[path]?.generation ?? 0) + 1 } })
   }
   function openFile(path: string) {
-    if (closePending.current) return
+    if (pendingRemoval.current?.affectsUnit || closePending.current) return
     if (docs.current[path]) { setActiveFile(path); return }
+    if (pendingRemoval.current) return
     void perform(async () => { await loadDocument(path); setActiveFile(path) })
   }
   async function setTargets(targets: Targets) { setCompilation(await invoke<CompileState>('set_compile_targets', { targets })) }
@@ -197,10 +231,58 @@ function App() {
       setMessage(isCourse ? 'Course imported. Choose it to start reading.' : 'Project imported. Choose it to edit your copy.')
     }, 'Importing folder…')
   }
+  function removeItem(item: RemovalItem) {
+    if (removalBlocked || !ready || !library.workspace_token || operating.current || closePending.current) return
+    const current = item.kind === 'course' ? unit?.key.kind === 'course' && unit.key.course === item.key : unit?.key.kind === 'project' && unit.key.project === item.key
+    const selectedCourse = item.kind === 'course' && course?.key === item.key
+    const reconcile = (next: Library) => {
+      const exists = (item.kind === 'course' ? next.courses : next.projects).some(entry => entry.key === item.key)
+      if (!exists) {
+        if (current) clearUnit(null)
+        if (selectedCourse) setCourse(null)
+      }
+      setLibrary(next)
+      setRemovalNotice('')
+      return exists
+    }
+    void perform(async () => {
+      if (current && Object.values(docs.current).some(dirty)) {
+        setError('Save or discard changes to this item before removing it')
+        return
+      }
+      const missing = library.missing_copies.includes(item.key)
+      if (await ask({
+        kind: 'remove',
+        text: item.kind === 'course' ? 'This will permanently delete the course copy, all exercise copies, and saved changes in this workspace.' : 'This will permanently delete all files, saved changes, and compile settings for this project in the workspace.',
+        item, missing,
+      }) !== 'confirm') return
+      try {
+        const result = await invoke<RemovalResult>('remove_learning', { kind: item.kind, key: item.key, workspaceToken: library.workspace_token, allowMissing: missing })
+        reconcile(result.library)
+        setMessage(result.warnings.length ? 'Item removed, but some workspace data could not be deleted.' : 'Item removed.')
+        if (result.warnings.length) setError({ key: 'Item removed, but some workspace data could not be deleted.', details: result.warnings.join('\n') })
+      } catch (cause) {
+        // The command can commit even if its IPC reply is lost. Never retry a
+        // destructive command automatically; reconcile the actual catalog.
+        try {
+          if (!reconcile(await invoke<Library>('get_library'))) {
+            setError({ key: 'Item is no longer registered. The removal reply was lost; check the workspace for retained data.', details: String(cause) })
+            return
+          }
+        }
+        catch (refreshError) {
+          pendingRemoval.current = { reconcile, cause, affectsUnit: current }
+          setRemovalNotice({ key: 'Removal result could not be confirmed. Retry checking the workspace.', details: [String(cause), String(refreshError)].join('\n') })
+          return
+        }
+        setError(errorMessage(cause))
+      }
+    })
+  }
   function edit(path: string, value: string) {
     const current = docs.current[path]
     const session = activeSession.current
-    if (!current || closePending.current || (operating.current && session?.kind !== 'debug')) return
+    if (!current || pendingRemoval.current?.affectsUnit || closePending.current || (operating.current && session?.kind !== 'debug')) return
     const next = { ...current, value }
     changeDocs({ ...docs.current, [path]: next })
     if (dirty(next)) setCompilation(previous => ({ ...previous, build_valid: false }))
@@ -248,7 +330,7 @@ function App() {
     }
   }
   function startSession(kind: Session['kind']) {
-    if (operating.current || closePending.current || !unit) return
+    if (pendingRemoval.current || operating.current || closePending.current || !unit) return
     const session: Session = { id: crypto.randomUUID(), kind, done: Promise.resolve(), stopTask: null, submitted: false, settled: false, stopRequested: false }
     activeSession.current = session; setSessionKind(kind); setStopping(false); setRunOutput(null); setDebugView(null)
     session.done = perform(async () => {
@@ -308,7 +390,7 @@ function App() {
     finally { setDebugBusy(false) }
   }
   function toggleBreakpoint(file: string, line: number) {
-    if (closePending.current || closing || stopping || debugBusy || (busy && sessionKind !== 'debug')) return
+    if (pendingRemoval.current || closePending.current || closing || stopping || debugBusy || (busy && sessionKind !== 'debug')) return
     const exists = breakpoints.some(point => point.file === file && point.line === line)
     void (async () => {
       if (activeSession.current?.kind === 'debug') {
@@ -332,12 +414,25 @@ function App() {
         // Its operation lock covers both confirmation dialogs and saving.
         if (operating.current) { setError('Please wait for the current operation to finish before closing.'); return }
         operating.current = true; ownsOperation = true; setActivity('Working…')
-        await syncEditor()
+        await reconcileRemoval()
+        const unresolved = pendingRemoval.current
+        if (unresolved?.affectsUnit) {
+          // The target was clean when removal was submitted. It might no longer
+          // exist in the backend: never send its stale document paths.
+          await updates.current
+          if (Object.values(docs.current).some(dirty)) {
+            setError('Cannot safely close while the removal target has unsaved changes.')
+            return
+          }
+        } else {
+          await syncEditor()
+        }
         const view = await invoke<CompileState>('prepare_close')
         setCompilation(view)
         rememberCleanup([...view.cleanup_errors, ...(view.output?.cleanup_errors ?? [])])
         if (pendingCleanup.current.length && await ask({ kind: 'cleanup', text: 'Close with unresolved cleanup problems?' }) !== 'confirm') return
         if (await beforeSwitch('Save all changes before closing?') === null) return
+        if (unresolved && await ask({ kind: 'removal-close', text: 'The removal result is still unknown. Close without confirming it? Check the workspace before trying removal again.' }) !== 'confirm') return
         // Await actual window destruction: close() only emits another
         // CloseRequested event, whose asynchronous destroy failure cannot be
         // caught here. Never clear editor models before this final request.
@@ -363,7 +458,7 @@ function App() {
     return cleanupWarnings.map((warning, i) => <div key={i}>{warning.key ? <p>{t(warning.key)}</p> : <><p>{t('Process cleanup failed.')}</p><pre>{warning.text}</pre></>}{warning.directory && <p>{t('Temporary directory: {path}', { path: warning.directory })}</p>}</div>)
   }
   function editorPanel() {
-    return unit && <Workbench unit={unit} documents={documents} activeFile={activeFile} compilation={compilation} locked={locked} debugEditable={!closing && sessionKind === 'debug' && !!activeSession.current?.submitted} sessionKind={sessionKind} stopping={stopping} debugBusy={debugBusy} breakpoints={breakpoints} runOutput={runOutput} debugView={debugView} stdin={stdin} onStdin={setStdin} onOpen={openFile} onEdit={edit} onBreakpoint={toggleBreakpoint} onTargets={targets => void perform(() => setTargets(targets))} onSave={() => void perform(saveAll)} onReload={() => void perform(async () => {
+    return unit && <Workbench unit={unit} documents={documents} activeFile={activeFile} compilation={compilation} locked={locked} retainedEditable={retainedEditable} debugEditable={!closing && sessionKind === 'debug' && !!activeSession.current?.submitted} sessionKind={sessionKind} stopping={stopping} debugBusy={debugBusy} breakpoints={breakpoints} runOutput={runOutput} debugView={debugView} stdin={stdin} onStdin={setStdin} onOpen={openFile} onEdit={edit} onBreakpoint={toggleBreakpoint} onTargets={targets => void perform(() => setTargets(targets))} onSave={() => void perform(saveAll, 'Working…', 'save')} onReload={() => void perform(async () => {
       if (docs.current[activeFile] && dirty(docs.current[activeFile])) {
         const choice = await ask({ kind: 'save', text: 'Save changes before reloading this file?' })
         if (choice === 'cancel') return
@@ -377,12 +472,17 @@ function App() {
     <header><img className="mark" src={codelearnIcon} alt="" /><div><h1>CodeLearn Tool</h1><p>{t("Read, write, and explore C.")}</p></div></header>
     <nav className="main-nav" aria-label={t("Main navigation")}>{(['Courses', 'Projects', 'Settings'] as const).map(item => <button key={item} aria-current={page === item ? 'page' : undefined} disabled={locked} onClick={() => switchPage(item)}>{t(item)}</button>)}</nav>
     <div role="status" className="activity">{activity ? messageText(activity, t) : message ? t(message) : null}</div>
-    {error && <div role="alert" className="error">{messageText(error, t)} {typeof error !== 'string' && error.details && <details open={locale === 'en'}><summary>{t('Technical details')}</summary><pre>{error.details}</pre></details>}</div>}
+    {error && <div role="alert" className="error">{messageText(error, t)} {typeof error !== 'string' && error.details && <details open={locale === 'en' || error.key === 'Item removed, but some workspace data could not be deleted.' || error.key === 'Cannot remove course or project.' || error.key === 'Removal failed and not all workspace data could be restored. Inspect the retained locations.' || error.key === 'Item is no longer registered. The removal reply was lost; check the workspace for retained data.'}><summary>{t('Technical details')}</summary><pre>{error.details}</pre></details>}</div>}
+    {removalNotice && <div role="alert" className="error">{messageText(removalNotice, t)}
+      {messageDetails(removalNotice) && <details open><summary>{t('Technical details')}</summary><pre>{messageDetails(removalNotice)}</pre></details>}
+      <p>{t(pendingRemoval.current?.affectsUnit === false && unit ? 'You can edit and save already-open files from the other item. Other workspace actions remain blocked; you can still close the app.' : 'Workspace actions remain blocked until the removal result is confirmed. You can still close the app.')}</p>
+      <button disabled={busy || closing} onClick={() => void perform(async () => {}, 'Working…', 'retry')}>{t('Retry checking the workspace')}</button>
+    </div>}
     {settingsError && <div role="alert" className="error">{t('Open Settings to choose an available workspace.')} {messageText(settingsError, t)} {messageDetails(settingsError) && <details open={locale === 'en'}><summary>{t('Technical details')}</summary><pre>{messageDetails(settingsError)}</pre></details>}</div>}
     {compilation.tool_errors.length > 0 && <div role="alert" className="error">{compilation.tool_errors.map((error, i) => { const notice = errorMessage(error, 'Tool validation failed.'); return <div key={i}><p>{messageText(notice, t)}</p>{messageDetails(notice) && <details open={locale === 'en'}><summary>{t('Technical details')}</summary><pre>{messageDetails(notice)}</pre></details>}</div> })}<p>{t("Review the selected tools in Settings.")}</p></div>}
     {cleanupWarnings.length > 0 && <section className="error" role="alert"><h3>{t("Cleanup needs attention")}</h3>{cleanupDetails()}</section>}
-    {page === 'Courses' && <div className="learning-layout"><aside className="library"><h2>{t("Courses")}</h2><button disabled={locked || !ready} onClick={() => importFolder(true)}>{t("Import course")}</button><ul>{library.courses.map(item => <li key={item.key}><button disabled={locked} aria-pressed={course?.key === item.key} onClick={() => openCourse(item.key)}>{item.title}<small>{t('Version')} {item.version}</small></button></li>)}</ul>{!library.courses.length && <p className="hint">{t("Import a complete course folder to start reading.")}</p>}{course && <><h3>{t("Chapters")}</h3><ol>{course.data.chapters.map(chapter => <li key={chapter.id}><button disabled={locked} aria-pressed={course.chapter === chapter.id} onClick={() => void perform(async () => { if (await leaveUnit('Save changes before changing chapters?')) await showChapter(course.key, course.data, chapter.id) })}>{chapter.title}</button></li>)}</ol></>}</aside><article className="notebook">{course ? <><h2>{course.data.title}</h2><p className="hint">{t('Version')} {course.data.version}</p>{course.data.chapters.find(chapter => chapter.id === course.chapter)?.blocks.map(block => <div key={block.id} className="notebook-block">{block.kind === 'content' ? <CourseText location={{ course: course.key, chapter: course.chapter, block: block.id }} courseId={course.data.id} text={course.text[block.id] ?? ''} /> : unit?.key.kind === 'course' && unit.key.course === course.key && unit.key.chapter === course.chapter && unit.key.block === block.id ? editorPanel() : <section className="exercise-card"><h3>{block.title}</h3><p>{block.files.join(' · ')}</p><button disabled={locked} onClick={() => void perform(() => activate({ kind: 'course', course: course.key, chapter: course.chapter, block: block.id }))}>{t("Open exercise")}</button></section>}</div>)}</> : <section className="welcome"><h2>{t("Learn one step at a time")}</h2><p>{t("Choose a course to read its lessons and try the exercises. Your saved work stays separate from the original course.")}</p></section>}</article></div>}
-    {page === 'Projects' && <div className="learning-layout"><aside className="library"><h2>{t("Projects")}</h2><button disabled={locked || !ready} onClick={() => importFolder(false)}>{t("Import project")}</button><ul>{library.projects.map(project => <li key={project.key}><button disabled={locked} aria-pressed={unit?.key.kind === 'project' && unit.key.project === project.key} onClick={() => void perform(() => activate({ kind: 'project', project: project.key }))}>{project.title}</button></li>)}</ul><p className="hint">{t("Import a complete C project folder. Compile sources are remembered for each project.")}</p></aside><article>{unit?.key.kind === 'project' ? editorPanel() : <section className="welcome"><h2>{t("Work on a C project")}</h2><p>{t("Choose a project to edit, build, run, and debug your working copy.")}</p></section>}</article></div>}
+    {page === 'Courses' && <div className="learning-layout"><aside className="library"><h2>{t("Courses")}</h2><button disabled={locked || !ready} onClick={() => importFolder(true)}>{t("Import course")}</button><ul>{library.courses.map(item => <li className="library-item" key={item.key}><button disabled={locked} aria-pressed={course?.key === item.key} onClick={() => openCourse(item.key)}>{item.title}<small>{t('Version')} {item.version}</small></button>{!library.protected_courses.includes(item.key) && <button className="remove-item" disabled={locked || !ready || removalBlocked} aria-label={t('Remove {name}', { name: item.title })} onClick={() => removeItem({ kind: 'course', ...item })}>{t('Remove')}</button>}</li>)}</ul>{!library.courses.length && <p className="hint">{t("Import a complete course folder to start reading.")}</p>}{course && <><h3>{t("Chapters")}</h3><ol>{course.data.chapters.map(chapter => <li key={chapter.id}><button disabled={locked} aria-pressed={course.chapter === chapter.id} onClick={() => void perform(async () => { if (await leaveUnit('Save changes before changing chapters?')) await showChapter(course.key, course.data, chapter.id) })}>{chapter.title}</button></li>)}</ol></>}</aside><article className="notebook">{course ? <><h2>{course.data.title}</h2><p className="hint">{t('Version')} {course.data.version}</p>{course.data.chapters.find(chapter => chapter.id === course.chapter)?.blocks.map(block => <div key={block.id} className="notebook-block">{block.kind === 'content' ? <CourseText location={{ course: course.key, chapter: course.chapter, block: block.id }} courseId={course.data.id} text={course.text[block.id] ?? ''} /> : unit?.key.kind === 'course' && unit.key.course === course.key && unit.key.chapter === course.chapter && unit.key.block === block.id ? editorPanel() : <section className="exercise-card"><h3>{block.title}</h3><p>{block.files.join(' · ')}</p><button disabled={locked} onClick={() => void perform(() => activate({ kind: 'course', course: course.key, chapter: course.chapter, block: block.id }))}>{t("Open exercise")}</button></section>}</div>)}</> : <section className="welcome"><h2>{t("Learn one step at a time")}</h2><p>{t("Choose a course to read its lessons and try the exercises. Your saved work stays separate from the original course.")}</p></section>}</article></div>}
+    {page === 'Projects' && <div className="learning-layout"><aside className="library"><h2>{t("Projects")}</h2><button disabled={locked || !ready} onClick={() => importFolder(false)}>{t("Import project")}</button><ul>{library.projects.map(project => <li className="library-item" key={project.key}><button disabled={locked} aria-pressed={unit?.key.kind === 'project' && unit.key.project === project.key} onClick={() => void perform(() => activate({ kind: 'project', project: project.key }))}>{project.title}</button><button className="remove-item" disabled={locked || !ready || removalBlocked} aria-label={t('Remove {name}', { name: project.title })} onClick={() => removeItem({ kind: 'project', ...project })}>{t('Remove')}</button></li>)}</ul><p className="hint">{t("Import a complete C project folder. Compile sources are remembered for each project.")}</p></aside><article>{unit?.key.kind === 'project' ? editorPanel() : <section className="welcome"><h2>{t("Work on a C project")}</h2><p>{t("Choose a project to edit, build, run, and debug your working copy.")}</p></section>}</article></div>}
     {page === 'Settings' && !settings && <div className="settings-page"><AppearanceSettings /></div>}
     {page === 'Settings' && settings && <SettingsPanel settings={settings} compilation={compilation} locked={locked} ready={ready} perform={perform} onCompilation={setCompilation} onApply={async preferences => {
       const discardChanges = await beforeSwitch('Save changes before changing the workspace?')
@@ -391,7 +491,14 @@ function App() {
       setSettings(next); clearUnit(null); setCourse(null)
       await refreshCoursesWithBuiltIn(); setMessage('Workspace settings saved.')
     }} />}
-    <dialog ref={dialog} onCancel={event => { event.preventDefault(); choose('cancel') }}><h2>{question?.kind === 'save' ? t("Unsaved changes") : question?.kind === 'reset' ? t("Reset exercise") : t("Cleanup warning")}</h2><p>{question ? t(question.text) : null}</p>{question?.kind === 'cleanup' && <div className="error" style={{ maxHeight: '40vh', overflow: 'auto' }}>{cleanupDetails()}</div>}<div className="actions">{question?.kind === 'save' ? <><button onClick={() => choose('cancel')}>{t("Cancel")}</button><button onClick={() => choose('discard')}>{t("Discard")}</button><button className="primary" onClick={() => choose('save')}>{t("Save")}</button></> : <><button onClick={() => choose('cancel')}>{question?.kind === 'cleanup' ? t("Keep open") : t("Cancel")}</button><button onClick={() => choose('confirm')}>{question?.kind === 'cleanup' ? t("Close anyway") : t("Reset exercise")}</button></>}</div></dialog>
+    <dialog className={question?.kind === 'remove' ? "removal-dialog" : undefined} ref={dialog} onCancel={event => { event.preventDefault(); choose('cancel') }}><h2>{question?.kind === 'save' ? t("Unsaved changes") : question?.kind === 'reset' ? t("Reset exercise") : question?.kind === 'remove' ? t(question.item.kind === 'course' ? "Remove course?" : "Remove project?") : question?.kind === 'removal-close' ? t("Removal result unknown") : t("Cleanup warning")}</h2>{question?.kind === 'remove' && <div className="removal-body">
+      <p>{t(question.item.kind === 'course' ? 'Course: {name}' : 'Project: {name}', { name: question.item.title })}</p>
+      {question.item.kind === 'course' && <p>{t('Version')} {question.item.version}</p>}
+      <p>{t('Workspace copy: {path}', { path: (question.item.kind === 'course' ? 'Imported/' : 'Authored/') + question.item.key })}</p>
+      {question.item.kind === 'course' && <p>{t('Student exercises: {path}', { path: 'Authored/' + question.item.key })}</p>}
+      {question.missing && <p className="error">{t('The registered workspace copy is missing. Remaining registered data will be removed.')}</p>}
+      <p>{t(question.text)}</p><p>{t('The original external folder will remain unchanged. This action cannot be undone.')}</p>
+    </div>}{question?.kind !== 'remove' && <p>{question ? t(question.text) : null}</p>}{question?.kind === 'cleanup' && <div className="error" style={{ maxHeight: '40vh', overflow: 'auto' }}>{cleanupDetails()}</div>}<div className="actions">{question?.kind === 'save' ? <><button onClick={() => choose('cancel')}>{t("Cancel")}</button><button onClick={() => choose('discard')}>{t("Discard")}</button><button className="primary" onClick={() => choose('save')}>{t("Save")}</button></> : <><button data-cancel onClick={() => choose('cancel')}>{question?.kind === 'cleanup' || question?.kind === 'removal-close' ? t("Keep open") : t("Cancel")}</button><button onClick={() => choose('confirm')}>{question?.kind === 'cleanup' || question?.kind === 'removal-close' ? t("Close anyway") : question?.kind === 'remove' ? t(question.item.kind === 'course' ? "Remove course" : "Remove project") : t("Reset exercise")}</button></>}</div></dialog>
   </main>
 }
 

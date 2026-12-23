@@ -168,6 +168,17 @@ dialog .actions { margin-top: 20px; justify-content: flex-end; }
 .library ul, .library ol, .stack { list-style: none; padding: 0; }
 .library li { min-width: 0; max-width: 100%; margin: 8px 0; }
 .library li button { width: 100%; text-align: left; overflow-wrap: anywhere; }
+.library .library-item { display: flex; align-items: center; gap: 6px; width: 100%; }
+.library .library-item > button:first-child { min-width: 0; flex: 1; }
+.library .library-item .remove-item { width: auto; flex-shrink: 0; font-size: 13px; }
+.removal-dialog[open] { display: flex; flex-direction: column; max-height: 90vh; overflow: hidden; }
+.removal-dialog .removal-body { min-height: 0; overflow-y: auto; overflow-wrap: anywhere; }
+.removal-dialog .actions { flex-shrink: 0; }
+@media (max-width: 480px) {
+  .removal-dialog { padding: 12px; max-width: 95vw; }
+  .removal-dialog .removal-body p { margin: 4px 0; font-size: 14px; line-height: 1.4; }
+  .removal-dialog .actions { margin-top: 8px; }
+}
 .library small { display: block; color: var(--muted); margin-top: 4px; }
 .notebook-block { margin: 20px 0; }
 .course-text, .exercise-card, .welcome { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 24px; }
