@@ -389,13 +389,28 @@ struct StagedRemoval {
 // registrations and the directory identities (or confirmed absence).
 pub(super) struct ObservedLibrary {
     token: String,
-    copies: HashMap<PathBuf, Result<Option<Arc<RemovalIdentity>>>>,
+    copies: HashMap<PathBuf, CopyObservation>,
     registrations: HashMap<String, RegistrationIdentity>,
 }
 
 type RegistrationIdentity = (String, Option<(String, String)>);
+type CopyIdentity = Result<Option<Arc<RemovalIdentity>>>;
 
-fn observe_copy(path: &Path) -> Result<Option<Arc<RemovalIdentity>>> {
+struct CopyObservation {
+    // Never replace an expected identity with an error, absence or different
+    // directory on refresh. A first invalid observation is also fail-closed.
+    expected: CopyIdentity,
+    displayed: CopyIdentity,
+}
+
+impl CopyObservation {
+    fn permits(&self, current: &Option<Arc<RemovalIdentity>>) -> bool {
+        matches!(&self.displayed, Ok(displayed) if displayed == current)
+            && matches!(&self.expected, Ok(expected) if current.is_none() || expected == current)
+    }
+}
+
+fn observe_copy(path: &Path) -> CopyIdentity {
     match fs::symlink_metadata(path) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e.to_string()),
@@ -569,13 +584,15 @@ impl Workspace {
         // may be explicitly confirmed from a fresh list; an existing foreign
         // directory remains ineligible within this workspace session.
         let prior = self.observed_library.borrow();
-        let observe = |path: &Path, current: Result<Option<Arc<RemovalIdentity>>>| {
-            if matches!(&current, Ok(Some(_)))
-                && let Some(Ok(previous)) = prior.as_ref().and_then(|list| list.copies.get(path))
-            {
-                return Ok(previous.clone());
+        let observe = |path: &Path, displayed: CopyIdentity| {
+            let expected = prior
+                .as_ref()
+                .and_then(|list| list.copies.get(path))
+                .map_or_else(|| displayed.clone(), |previous| previous.expected.clone());
+            CopyObservation {
+                expected,
+                displayed,
             }
-            current
         };
         let mut missing_copies = Vec::new();
         for (key, title, course) in library
@@ -789,7 +806,10 @@ impl Workspace {
         for (area, required) in areas {
             let original = self.area(*area)?.join(key);
             let current = observe_copy(&original)?;
-            if !matches!(observed.copies.get(&original), Some(Ok(expected)) if expected == &current)
+            if !observed
+                .copies
+                .get(&original)
+                .is_some_and(|copy| copy.permits(&current))
             {
                 return Err("[codelearn:remove-invalid] Registered copy changed since the list was displayed; inspect the workspace before retrying".into());
             }
@@ -1178,17 +1198,31 @@ impl Workspace {
             Ok(())
         })();
         let course_root = authored.join(course);
-        let created_course_root =
-            result.is_ok() && created.iter().any(|entry| entry.path == course_root);
+        // Only an exclusively created root is trustworthy new app-owned data.
+        // Capture its identity while the Created handle still identifies it;
+        // opening an exercise inside an existing foreign directory is not proof.
+        let created_course_root = if result.is_ok() {
+            created
+                .iter()
+                .find(|entry| entry.path == course_root)
+                .and_then(|entry| {
+                    let current = same_file::Handle::from_path(&course_root).ok()?;
+                    if current != entry.identity {
+                        return None;
+                    }
+                    observe_copy(&course_root).ok().flatten()
+                })
+        } else {
+            None
+        };
         let result = finish_copy(result, created);
-        if created_course_root
-            && result.is_ok()
+        if result.is_ok()
+            && let Some(identity) = created_course_root
             && let Some(observed) = self.observed_library.borrow_mut().as_mut()
-            && matches!(observed.copies.get(&course_root), Some(Ok(None)))
+            && let Some(copy) = observed.copies.get_mut(&course_root)
         {
-            observed
-                .copies
-                .insert(course_root.clone(), observe_copy(&course_root));
+            copy.expected = Ok(Some(identity.clone()));
+            copy.displayed = Ok(Some(identity));
         }
         result
     }
@@ -1356,8 +1390,9 @@ mod tests {
             assert_eq!(fs::read(path.join("foreign-sentinel")).unwrap(), b"keep");
             fs::rename(&path, path.with_file_name(format!("foreign-{index}"))).unwrap();
             fs::rename(&original, &path).unwrap();
+            observed = token(&workspace);
         }
-        // The original observed registration can still be removed.
+        // A fresh list confirms the original observed registration can still be removed.
         workspace
             .remove_learning(RemovalKind::Course, &course, &observed, false)
             .unwrap();
@@ -1376,6 +1411,136 @@ mod tests {
     }
 
     #[test]
+    fn removal_refresh_cannot_adopt_foreign_directory_after_invalid_or_missing_copy() {
+        let (_dir, workspace, source) = fixture();
+        let course = workspace
+            .import_learning(source.clone(), true)
+            .unwrap()
+            .courses[0]
+            .key
+            .clone();
+        let project = workspace
+            .import_learning(source.clone(), false)
+            .unwrap()
+            .projects[0]
+            .key
+            .clone();
+        let authored = workspace.area(Area::Authored).unwrap();
+        let imported = workspace.area(Area::Imported).unwrap();
+        workspace
+            .unit(UnitKey::Course {
+                course: course.clone(),
+                chapter: "basics".into(),
+                block: "hello".into(),
+            })
+            .unwrap();
+        let mut observed = token(&workspace);
+        let catalog = workspace.area(Area::Library).unwrap().join("catalog.json");
+        let bytes = fs::read(&catalog).unwrap();
+        for (index, (kind, key, path)) in [
+            (RemovalKind::Project, &project, authored.join(&project)),
+            (RemovalKind::Course, &course, authored.join(&course)),
+            (RemovalKind::Course, &course, imported.join(&course)),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let original = path.with_file_name("saved-original");
+            fs::rename(&path, &original).unwrap();
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(&source, &path).unwrap();
+            #[cfg(windows)]
+            assert!(
+                std::process::Command::new("cmd")
+                    .args(["/C", "mklink", "/J"])
+                    .arg(&path)
+                    .arg(&source)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+            assert!(
+                workspace
+                    .remove_learning(kind, key, &observed, false)
+                    .is_err()
+            );
+            observed = token(&workspace); // first refresh sees invalid link/junction.
+            assert!(
+                workspace
+                    .remove_learning(kind, key, &observed, false)
+                    .is_err()
+            );
+            #[cfg(unix)]
+            fs::remove_file(&path).unwrap();
+            #[cfg(windows)]
+            fs::remove_dir(&path).unwrap();
+            if index != 0 {
+                observed = token(&workspace); // also exercise refresh while absent.
+            }
+            copy_new(&source, &path).unwrap();
+            fs::write(path.join("foreign"), "keep").unwrap();
+            assert!(
+                workspace
+                    .remove_learning(kind, key, &observed, index != 0)
+                    .is_err()
+            );
+            for _ in 0..2 {
+                observed = token(&workspace);
+                assert!(
+                    workspace
+                        .remove_learning(kind, key, &observed, false)
+                        .is_err()
+                );
+                assert_eq!(fs::read_to_string(path.join("foreign")).unwrap(), "keep");
+                assert_eq!(fs::read(&catalog).unwrap(), bytes);
+            }
+            fs::rename(&path, path.with_file_name(format!("foreign-{index}"))).unwrap();
+            fs::rename(&original, &path).unwrap();
+            observed = token(&workspace);
+        }
+        // Recovery of the same observed originals remains possible.
+        workspace
+            .remove_learning(RemovalKind::Course, &course, &observed, false)
+            .unwrap();
+        workspace
+            .remove_learning(RemovalKind::Project, &project, &token(&workspace), false)
+            .unwrap();
+    }
+
+    #[test]
+    fn removal_first_invalid_observation_does_not_later_authorize_foreign_copy() {
+        let (_dir, workspace, source) = fixture();
+        let project = workspace
+            .import_learning(source.clone(), false)
+            .unwrap()
+            .projects[0]
+            .key
+            .clone();
+        let path = workspace.area(Area::Authored).unwrap().join(&project);
+        let original = path.with_file_name("saved-original");
+        fs::rename(&path, &original).unwrap();
+        fs::write(&path, "invalid root").unwrap();
+        let invalid = token(&workspace); // No previous trusted identity.
+        assert!(
+            workspace
+                .remove_learning(RemovalKind::Project, &project, &invalid, false)
+                .is_err()
+        );
+        fs::remove_file(&path).unwrap();
+        copy_new(&source, &path).unwrap();
+        fs::write(path.join("foreign"), "keep").unwrap();
+        let observed = token(&workspace);
+        assert!(
+            workspace
+                .remove_learning(RemovalKind::Project, &project, &observed, false)
+                .is_err()
+        );
+        assert_eq!(fs::read_to_string(path.join("foreign")).unwrap(), "keep");
+        assert!(original.join("course.json").exists());
+        assert_eq!(workspace.library().unwrap().projects[0].key, project);
+    }
+
+    #[test]
     fn removal_rejects_previously_absent_optional_or_required_copy() {
         let (_dir, workspace, source) = fixture();
         let course = workspace
@@ -1390,13 +1555,30 @@ mod tests {
         let unexpected = authored.join(&course);
         fs::create_dir(&unexpected).unwrap();
         fs::write(unexpected.join("foreign"), b"keep").unwrap();
+        let unit = UnitKey::Course {
+            course: course.clone(),
+            chapter: "basics".into(),
+            block: "hello".into(),
+        };
+        // Creating nested exercise files in an already existing foreign root
+        // must not upgrade that root into trusted app-created data.
+        workspace.unit(unit.clone()).unwrap();
         assert!(
             workspace
                 .remove_learning(RemovalKind::Course, &course, &observed, false)
                 .is_err()
         );
         assert_eq!(fs::read(unexpected.join("foreign")).unwrap(), b"keep");
+        let refreshed = token(&workspace);
+        assert!(
+            workspace
+                .remove_learning(RemovalKind::Course, &course, &refreshed, false)
+                .is_err()
+        );
         fs::rename(&unexpected, authored.join("foreign")).unwrap();
+        // Opening now creates the course root itself, so its identity can be
+        // legitimately adopted without silently authorizing the foreign tree.
+        workspace.unit(unit).unwrap();
         let saved = original.with_file_name("saved-course");
         fs::rename(&original, &saved).unwrap();
         let missing = token(&workspace);
@@ -1409,6 +1591,19 @@ mod tests {
         assert!(original.join("course.json").exists());
         assert!(saved.join("course.json").exists());
         assert_eq!(workspace.library().unwrap().courses[0].key, course);
+        fs::rename(&original, original.with_file_name("foreign-course")).unwrap();
+        fs::rename(&saved, &original).unwrap();
+        workspace
+            .remove_learning(RemovalKind::Course, &course, &token(&workspace), false)
+            .unwrap();
+        assert!(!unexpected.exists());
+        assert_eq!(fs::read(authored.join("foreign/foreign")).unwrap(), b"keep");
+        assert!(
+            original
+                .with_file_name("foreign-course")
+                .join("course.json")
+                .exists()
+        );
     }
 
     #[test]
