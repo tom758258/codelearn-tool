@@ -7,7 +7,7 @@
 }
 * { box-sizing: border-box; }
 body { margin: 0; min-width: 320px; }
-main { max-width: 1160px; margin: auto; padding: 28px 24px 40px; }
+main { width: min(1560px, calc(100% - 32px)); margin: 0 auto; padding: 28px 0 40px; }
 header { display: flex; align-items: center; gap: 16px; margin-bottom: 28px; }
 .mark { width: 52px; height: 52px; object-fit: contain; }
 h1 { margin: 0; font-size: 26px; }
@@ -45,7 +45,7 @@ code { overflow-wrap: anywhere; }
 .error { background: #fff0ee; color: #8d2922; }
 .success { background: #e9f6ef; color: #245c3b; }
 @media (max-width: 680px) {
-  main { padding: 20px 12px; }
+  main { width: calc(100% - 24px); padding: 20px 0; }
   .files { grid-template-columns: 1fr; }
   .panel-title { align-items: flex-start; flex-direction: column; gap: 4px; }
   .path-setting input { flex-basis: 100%; }
@@ -69,20 +69,39 @@ dialog .actions { margin-top: 20px; justify-content: flex-end; }
 .main-nav { display: flex; gap: 8px; border-bottom: 1px solid #d8e0e8; padding-bottom: 12px; }
 .main-nav [aria-current="page"], [aria-selected="true"], .library [aria-pressed="true"] { background: #e0edfa; border-color: #739bc5; }
 .activity { min-height: 34px; padding: 8px 0; font-size: 13px; color: #526174; }
-.learning-layout { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 24px; align-items: start; }
-.learning-layout article { min-width: 0; }
-.library { padding: 16px; border: 1px solid #d8e0e8; border-radius: 10px; background: #fff; }
+.learning-layout { display: grid; grid-template-columns: clamp(210px, 17%, 240px) minmax(0, 1fr); gap: 24px; align-items: start; }
+.learning-layout article { min-width: 0; overflow-wrap: anywhere; }
+.library { min-width: 0; padding: 16px; border: 1px solid #d8e0e8; border-radius: 10px; background: #fff; }
 .library h2, .library h3 { margin-bottom: 12px; }
 .library ul, .library ol, .stack { list-style: none; padding: 0; }
-.library li { margin: 8px 0; }
+.library li { min-width: 0; max-width: 100%; margin: 8px 0; }
 .library li button { width: 100%; text-align: left; overflow-wrap: anywhere; }
 .library small { display: block; color: #526174; margin-top: 4px; }
 .notebook-block { margin: 20px 0; }
 .course-text, .exercise-card, .welcome { background: #fff; border: 1px solid #d8e0e8; border-radius: 10px; padding: 24px; }
+.course-text { overflow-wrap: anywhere; }
 .course-text h1 { font-size: 24px; margin-bottom: 12px; }
 .course-text h2, .course-text h3 { margin: 18px 0 8px; }
+.course-text h3.question-heading {
+  margin: 28px 0 12px;
+  padding: 9px 12px;
+  border-left: 4px solid #5182ac;
+  border-radius: 3px 6px 6px 3px;
+  background: #eef5fc;
+  color: #204f79;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.course-text h3.question-heading:not(.question-heading ~ .question-heading) { margin-top: 22px; }
+.course-text h3.question-heading + :is(pre, ul, ol) { margin-top: 12px; }
+.course-text p { margin: 8px 0; line-height: 1.7; }
+.course-text li { line-height: 1.7; }
+.course-text :is(p, ul, ol) { max-width: 54em; }
+.course-text p:has(img) { max-width: none; }
 .course-text img { display: block; max-width: 100%; height: auto; margin: 12px 0; }
-.course-text pre { white-space: pre; }
+.course-text pre { white-space: pre; overflow-wrap: normal; }
 .course-text blockquote { border-left: 3px solid #739bc5; padding-left: 16px; margin-left: 0; }
 .image-error { color: #8d2922; }
 .reading-link { overflow-wrap: anywhere; }
@@ -107,7 +126,7 @@ th, td { border-bottom: 1px solid #d8e0e8; padding: 8px; overflow-wrap: anywhere
 .paused-line { background: #fff0aa80; }
 .settings-page { max-width: 900px; }
 @media (max-width: 760px) {
-  .learning-layout { grid-template-columns: 1fr; gap: 16px; }
+  .learning-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .library ul, .library ol { display: flex; flex-wrap: wrap; gap: 6px; }
   .library li { margin: 0; }
   .debug-details { grid-template-columns: 1fr; }
