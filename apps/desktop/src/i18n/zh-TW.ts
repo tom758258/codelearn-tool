@@ -149,6 +149,8 @@ export const zhTW: Record<MessageKey, string> = {
   "Loading…": "載入中…",
   "Working…": "處理中…",
   "Changes saved.": "變更已儲存。",
+  "Closing could not be confirmed. Retry closing before continuing.": "無法確認關閉結果。請重試關閉再繼續。",
+  "Retry closing": "重試關閉",
   "Close course": "關閉課程",
   "Close project": "關閉專案",
   "Save changes before closing this course?": "關閉此課程前要儲存變更嗎？",

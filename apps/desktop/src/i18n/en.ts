@@ -148,6 +148,8 @@ export const en = {
   "Loading…": "Loading…",
   "Working…": "Working…",
   "Changes saved.": "Changes saved.",
+  "Closing could not be confirmed. Retry closing before continuing.": "Closing could not be confirmed. Retry closing before continuing.",
+  "Retry closing": "Retry closing",
   "Close course": "Close course",
   "Close project": "Close project",
   "Save changes before closing this course?": "Save changes before closing this course?",
