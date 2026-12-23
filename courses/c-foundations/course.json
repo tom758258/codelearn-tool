@@ -1,6 +1,6 @@
 {
   "id": "c-foundations",
-  "version": "1.0",
+  "version": "1.1",
   "title": "C 語言完整入門：從第一個程式到多檔實作",
   "chapters": [
     {
@@ -25,6 +25,11 @@
             "additional": [],
             "includes": []
           }
+        },
+        {
+          "kind": "content",
+          "id": "practice",
+          "markdown": "chapters/c01-first-program/practice.md"
         },
         {
           "kind": "content",
@@ -58,6 +63,11 @@
         },
         {
           "kind": "content",
+          "id": "practice",
+          "markdown": "chapters/c02-types-variables/practice.md"
+        },
+        {
+          "kind": "content",
           "id": "review",
           "markdown": "chapters/c02-types-variables/review.md"
         }
@@ -85,6 +95,11 @@
             "additional": [],
             "includes": []
           }
+        },
+        {
+          "kind": "content",
+          "id": "practice",
+          "markdown": "chapters/c03-expressions/practice.md"
         },
         {
           "kind": "content",
@@ -118,6 +133,11 @@
         },
         {
           "kind": "content",
+          "id": "practice",
+          "markdown": "chapters/c04-input-output/practice.md"
+        },
+        {
+          "kind": "content",
           "id": "review",
           "markdown": "chapters/c04-input-output/review.md"
         }
@@ -145,6 +165,11 @@
             "additional": [],
             "includes": []
           }
+        },
+        {
+          "kind": "content",
+          "id": "practice",
+          "markdown": "chapters/c05-conditions/practice.md"
         },
         {
           "kind": "content",
@@ -178,6 +203,11 @@
         },
         {
           "kind": "content",
+          "id": "practice",
+          "markdown": "chapters/c06-loops/practice.md"
+        },
+        {
+          "kind": "content",
           "id": "review",
           "markdown": "chapters/c06-loops/review.md"
         }
@@ -205,6 +235,11 @@
             "additional": [],
             "includes": []
           }
+        },
+        {
+          "kind": "content",
+          "id": "practice",
+          "markdown": "chapters/c07-functions/practice.md"
         },
         {
           "kind": "content",
@@ -238,6 +273,11 @@
         },
         {
           "kind": "content",
+          "id": "practice",
+          "markdown": "chapters/c08-arrays/practice.md"
+        },
+        {
+          "kind": "content",
           "id": "review",
           "markdown": "chapters/c08-arrays/review.md"
         }
@@ -265,6 +305,11 @@
             "additional": [],
             "includes": []
           }
+        },
+        {
+          "kind": "content",
+          "id": "practice",
+          "markdown": "chapters/c09-characters-strings/practice.md"
         },
         {
           "kind": "content",
@@ -298,6 +343,11 @@
         },
         {
           "kind": "content",
+          "id": "practice",
+          "markdown": "chapters/c10-pointers/practice.md"
+        },
+        {
+          "kind": "content",
           "id": "review",
           "markdown": "chapters/c10-pointers/review.md"
         }
@@ -325,6 +375,11 @@
             "additional": [],
             "includes": []
           }
+        },
+        {
+          "kind": "content",
+          "id": "practice",
+          "markdown": "chapters/c11-arrays-pointers/practice.md"
         },
         {
           "kind": "content",
@@ -358,6 +413,11 @@
         },
         {
           "kind": "content",
+          "id": "practice",
+          "markdown": "chapters/c12-structures/practice.md"
+        },
+        {
+          "kind": "content",
           "id": "review",
           "markdown": "chapters/c12-structures/review.md"
         }
@@ -388,6 +448,11 @@
         },
         {
           "kind": "content",
+          "id": "practice",
+          "markdown": "chapters/c13-dynamic-memory/practice.md"
+        },
+        {
+          "kind": "content",
           "id": "review",
           "markdown": "chapters/c13-dynamic-memory/review.md"
         }
@@ -415,6 +480,11 @@
             "additional": [],
             "includes": []
           }
+        },
+        {
+          "kind": "content",
+          "id": "practice",
+          "markdown": "chapters/c14-file-io/practice.md"
         },
         {
           "kind": "content",
@@ -454,6 +524,11 @@
         },
         {
           "kind": "content",
+          "id": "practice",
+          "markdown": "chapters/c15-modules/practice.md"
+        },
+        {
+          "kind": "content",
           "id": "review",
           "markdown": "chapters/c15-modules/review.md"
         }
@@ -481,6 +556,11 @@
             "additional": [],
             "includes": []
           }
+        },
+        {
+          "kind": "content",
+          "id": "practice",
+          "markdown": "chapters/c16-debugging/practice.md"
         },
         {
           "kind": "content",
@@ -517,6 +597,11 @@
               "."
             ]
           }
+        },
+        {
+          "kind": "content",
+          "id": "practice",
+          "markdown": "chapters/c17-capstone/practice.md"
         },
         {
           "kind": "content",
