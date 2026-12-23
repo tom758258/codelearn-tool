@@ -376,7 +376,7 @@ impl Workspace {
 
     pub fn import_learning(&self, source: PathBuf, course: bool) -> Result<Library> {
         if !source.is_absolute() {
-            return Err("Choose an absolute folder path".into());
+            return Err("[codelearn:absolute-folder] Choose an absolute folder path".into());
         }
         check_absolute_chain(&source)?;
         safe_directory(&source)?;
@@ -394,7 +394,7 @@ impl Workspace {
                 .any(|p| p.id == c.id && p.version == c.version)
         {
             return Err(
-                "This course version is already imported. Existing exercises were preserved".into(),
+                "[codelearn:course-duplicate] This course version is already imported. Existing exercises were preserved".into(),
             );
         }
         let key = format!(
@@ -412,7 +412,10 @@ impl Workspace {
             })?
             .join(&key);
         if contains_path(&source, &destination)? {
-            return Err("The selected folder contains the workspace destination".into());
+            return Err(
+                "[codelearn:import-overlap] The selected folder contains the workspace destination"
+                    .into(),
+            );
         }
         copy_new(&source, &destination)?;
         let register = (|| {
@@ -451,7 +454,7 @@ impl Workspace {
             .courses
             .iter()
             .find(|c| c.key == key)
-            .ok_or("Course is no longer available")?;
+            .ok_or("[codelearn:course-unavailable] Course is no longer available")?;
         let root = checked_path(&self.area(Area::Imported)?, Path::new(key))?;
         let course = load_course(&root)?;
         if entry.id != course.id || entry.version != course.version {
@@ -487,7 +490,7 @@ impl Workspace {
                     .projects
                     .iter()
                     .find(|p| &p.key == project)
-                    .ok_or("Project is no longer available")?;
+                    .ok_or("[codelearn:project-unavailable] Project is no longer available")?;
                 let mut unit = Unit {
                     key: key.clone(),
                     title: entry.title.clone(),
@@ -513,7 +516,7 @@ impl Workspace {
                     ..
                 } = find_block(&course, chapter, block)?
                 else {
-                    return Err("Choose an exercise".into());
+                    return Err("[codelearn:choose-exercise] Choose an exercise".into());
                 };
                 let relative = format!("{course_key}/chapter-{chapter}/exercise-{block}");
                 let authored = self.area(Area::Authored)?;
@@ -632,7 +635,7 @@ impl Workspace {
             directory, files, ..
         } = find_block(&course, chapter, block)?
         else {
-            return Err("Choose an exercise".into());
+            return Err("[codelearn:choose-exercise] Choose an exercise".into());
         };
         let unit = self.unit(key.clone())?;
         let original = checked_path(
@@ -652,7 +655,9 @@ impl Workspace {
                     .permissions()
                     .readonly()
                 {
-                    return Err("Cannot reset a read-only exercise file".into());
+                    return Err(
+                        "[codelearn:reset-readonly] Cannot reset a read-only exercise file".into(),
+                    );
                 }
                 Ok((path, content, expected))
             })
@@ -677,7 +682,7 @@ impl Workspace {
             .projects
             .iter_mut()
             .find(|p| &p.key == project)
-            .ok_or("Project is no longer available")?;
+            .ok_or("[codelearn:project-unavailable] Project is no longer available")?;
         entry.targets = targets.clone();
         self.save_library(&library)
     }
@@ -722,7 +727,9 @@ mod tests {
                 Block::Program { .. }
             ]
         ));
-        assert!(workspace.import_learning(source.clone(), true).is_err());
+        assert!(
+            matches!(workspace.import_learning(source.clone(), true), Err(error) if error.starts_with("[codelearn:course-duplicate]"))
+        );
         let mut next = course.clone();
         next.version = "1.1".into();
         fs::write(

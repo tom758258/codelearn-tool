@@ -41,12 +41,17 @@ export type RunOutput = {
 export type RunStatus = { active: boolean; output: RunOutput | null; error: string | null }
 export type DebugOutput = { outcome: string; exit_code: number | null; process_errors: string[]; cleanup_errors: string[] }
 export type Breakpoint = { file: string; line: number }
+export type DebugMessage =
+  | { kind: 'technical'; text: string }
+  | { kind: 'running' | 'cleanup' | 'reader_stopped' }
+  | { kind: 'paused'; reason: 'entry' | 'breakpoint' | 'step' | 'pause' | 'signal' | 'other'; signal: string | null }
+  | { kind: 'exited'; exit_code: number | null; signal: string | null }
 export type DebugStatus = {
   id: string; unit: UnitKey | null; active: boolean; stopping: boolean; state: string
   frames: { level: number; function: string | null; file: string | null; display_file: string | null; line: number | null }[]
   variables: { name: string; value: string | null; is_argument: boolean }[]
   breakpoints: (Breakpoint & { id: string })[]
-  stdout: string; stderr: string; events: string[]; output: DebugOutput | null; error: string | null
+  stdout: string; stderr: string; events: DebugMessage[]; output: DebugOutput | null; error: string | null
 }
 export type DebugAction = { kind: 'continue' | 'step_into' | 'step_over' | 'step_out' | 'pause' } |
   { kind: 'add_breakpoint'; file: string; line: number } | { kind: 'remove_breakpoint'; id: string } | { kind: 'variables'; frame: number }

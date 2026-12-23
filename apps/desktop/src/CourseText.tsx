@@ -1,11 +1,13 @@
+import { useI18n } from './i18n/I18nProvider'
 import { useEffect, useState } from 'react'
 import Markdown from 'react-markdown'
 import type { Root, RootContent } from 'hast'
-import { invoke } from '@tauri-apps/api/core'
+import { invoke } from './i18n/errors'
 
 type Location = { course: string; chapter: string; block: string }
 
 function CourseImage({ location, reference, alt }: { location: Location; reference: string; alt: string }) {
+  const { t } = useI18n()
   const [source, setSource] = useState('')
   const [error, setError] = useState('')
   useEffect(() => {
@@ -22,7 +24,7 @@ function CourseImage({ location, reference, alt }: { location: Location; referen
       }).catch(cause => { if (active) setError(String(cause)) })
     return () => { active = false }
   }, [location.course, location.chapter, location.block, reference])
-  return source ? <img src={source} alt={alt} /> : <span className={error ? 'image-error' : 'hint'}>{error ? `${alt || 'Image'}: ${error}` : `Loading ${alt || 'image'}…`}</span>
+  return source ? <img src={source} alt={alt} /> : <span className={error ? 'image-error' : 'hint'}>{error ? `${t('Image could not be loaded')}: ${alt || t('Image')} — ${error}` : t('Loading {name}…', { name: alt || t('Image') })}</span>
 }
 
 function headingText(node: RootContent): string {

@@ -194,7 +194,9 @@ async fn assess_toolchain_setup(
 async fn validate_toolchain(app: tauri::AppHandle, tool: ToolKind, path: PathBuf) -> Result<View> {
     with_desktop(app, move |state| {
         if !path.is_absolute() {
-            return Err("Choose an absolute path to the tool executable".into());
+            return Err(
+                "[codelearn:tool-path] Choose an absolute path to the tool executable".into(),
+            );
         }
         let (_, temp) = lock(state)?.workspace.compile_roots()?;
         let validation =

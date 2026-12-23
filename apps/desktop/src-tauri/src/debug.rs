@@ -54,6 +54,25 @@ pub struct DebugOutput {
     pub cleanup_errors: Vec<String>,
 }
 
+#[derive(Clone, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum DebugMessage {
+    Technical {
+        text: String,
+    },
+    Running,
+    Paused {
+        reason: &'static str,
+        signal: Option<String>,
+    },
+    Exited {
+        exit_code: Option<i32>,
+        signal: Option<String>,
+    },
+    Cleanup,
+    ReaderStopped,
+}
+
 #[derive(Clone, Default, Serialize)]
 pub struct DebugStatus {
     pub id: String,
@@ -66,7 +85,7 @@ pub struct DebugStatus {
     pub breakpoints: Vec<Breakpoint>,
     pub stdout: String,
     pub stderr: String,
-    pub events: Vec<String>,
+    pub events: Vec<DebugMessage>,
     pub output: Option<DebugOutput>,
     pub error: Option<String>,
 }
@@ -132,14 +151,16 @@ impl DebugControl {
         {
             let control = self.lock();
             if !control.view.active || control.view.stopping || control.view.id != id {
-                return Err("This debug session has ended or is stopping".into());
+                return Err(
+                    "[codelearn:debug-ended] This debug session has ended or is stopping".into(),
+                );
             }
             control
                 .commands
                 .as_ref()
                 .ok_or("The debugger is still starting")?
                 .try_send((action, tx))
-                .map_err(|_| "The debugger is busy; wait for the previous command")?;
+                .map_err(|_| "[codelearn:debug-busy] The debugger is busy; wait for the previous command")?;
         }
         rx.recv_timeout(Duration::from_secs(35)).map_err(|_| {
             "The debugger did not confirm the command; use Stop before continuing".to_string()
@@ -250,7 +271,7 @@ impl DebugControl {
                     },
                     &prepared.files,
                 ) {
-                    self.note(error);
+                    self.note(DebugMessage::Technical { text: error });
                     session.stop();
                     break;
                 }
@@ -264,7 +285,7 @@ impl DebugControl {
                 if !stopping && stops != inspected && session.state() == DebugState::Stopped {
                     inspected = stops;
                     if let Err(error) = self.inspect(&session, 0, &prepared.files, stops) {
-                        self.note(error);
+                        self.note(DebugMessage::Technical { text: error });
                     }
                 }
                 match commands.recv_timeout(Duration::from_millis(10)) {
@@ -282,7 +303,7 @@ impl DebugControl {
             }
             let result = session.wait();
             if consumer.join().is_err() {
-                self.note("The debugger event reader stopped unexpectedly".into());
+                self.note(DebugMessage::ReaderStopped);
             }
             result
         });
@@ -303,7 +324,7 @@ impl DebugControl {
         })
     }
 
-    fn note(&self, text: String) {
+    fn note(&self, text: DebugMessage) {
         let mut control = self.lock();
         if control.view.events.len() == 100 {
             control.view.events.remove(0);
@@ -327,7 +348,7 @@ impl DebugControl {
                 }
                 control.view.frames.clear();
                 control.view.variables.clear();
-                "Program is running".into()
+                DebugMessage::Running
             }
             DebugEvent::Stopped {
                 reason,
@@ -342,36 +363,27 @@ impl DebugControl {
                     control.stops += 1;
                 }
                 let reason = match reason {
-                    debug::StopReason::MainEntry => "program entry",
+                    debug::StopReason::MainEntry => "entry",
                     debug::StopReason::Breakpoint => "breakpoint",
                     debug::StopReason::Step => "step",
-                    debug::StopReason::Pause => "pause request",
+                    debug::StopReason::Pause => "pause",
                     debug::StopReason::Signal => "signal",
-                    debug::StopReason::Other => "debugger stop",
+                    debug::StopReason::Other => "other",
                 };
-                format!(
-                    "Paused at {reason}{}",
-                    signal.map(|s| format!(": {s}")).unwrap_or_default()
-                )
+                DebugMessage::Paused { reason, signal }
             }
             DebugEvent::Exited { exit_code, signal } => {
                 control.view.state = "Finishing".into();
                 control.view.frames.clear();
                 control.view.variables.clear();
-                format!(
-                    "Program exited{}{}",
-                    exit_code
-                        .map(|code| format!(" with code {code}"))
-                        .unwrap_or_default(),
-                    signal.map(|s| format!(": {s}")).unwrap_or_default()
-                )
+                DebugMessage::Exited { exit_code, signal }
             }
-            DebugEvent::DebuggerError(error) => error,
+            DebugEvent::DebuggerError(error) => DebugMessage::Technical { text: error },
             DebugEvent::Finished { .. } => {
                 control.view.state = "Finishing".into();
                 control.view.frames.clear();
                 control.view.variables.clear();
-                "Waiting for debugger cleanup".into()
+                DebugMessage::Cleanup
             }
         };
         drop(control);
@@ -424,7 +436,10 @@ impl DebugControl {
             }
             Action::RemoveBreakpoint { id } => {
                 if !self.lock().view.breakpoints.iter().any(|b| b.id == id) {
-                    return Err("This breakpoint is no longer available".into());
+                    return Err(
+                        "[codelearn:breakpoint-unavailable] This breakpoint is no longer available"
+                            .into(),
+                    );
                 }
                 session.remove_breakpoint(&id).map_err(command_error)?;
                 self.lock().view.breakpoints.retain(|b| b.id != id);
@@ -487,5 +502,35 @@ fn command_error(error: debug::DebugCommandError) -> String {
         debug::DebugCommandError::Busy => "The debugger is busy".into(),
         debug::DebugCommandError::Timeout => "The debugger command timed out; stopping".into(),
         debug::DebugCommandError::Finished => "The debugger has finished".into(),
+    }
+}
+
+#[cfg(test)]
+mod message_tests {
+    use super::*;
+
+    #[test]
+    fn event_identity_preserves_technical_text_and_dynamic_values() {
+        let raw = "GDB raw [codelearn:constructor] 中文 <html> {code}";
+        assert_eq!(
+            serde_json::to_value(DebugMessage::Technical { text: raw.into() }).unwrap(),
+            serde_json::json!({"kind": "technical", "text": raw})
+        );
+        assert_eq!(
+            serde_json::to_value(DebugMessage::Paused {
+                reason: "breakpoint",
+                signal: Some("SIGTRAP {x}".into())
+            })
+            .unwrap(),
+            serde_json::json!({"kind": "paused", "reason": "breakpoint", "signal": "SIGTRAP {x}"})
+        );
+        assert_eq!(
+            serde_json::to_value(DebugMessage::Exited {
+                exit_code: Some(-3),
+                signal: None
+            })
+            .unwrap(),
+            serde_json::json!({"kind": "exited", "exit_code": -3, "signal": null})
+        );
     }
 }

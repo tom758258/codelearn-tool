@@ -102,7 +102,7 @@ impl Workspace {
             default_workspace,
             default_temp,
             preferences: Preferences::default(),
-            active: Err("Workspace is not ready".into()),
+            active: Err("[codelearn:workspace-unready] Workspace is not ready".into()),
             gcc: None,
             gdb: None,
         };
@@ -144,7 +144,7 @@ impl Workspace {
         let config_parent =
             resolve_directory(self.config_file.parent().ok_or("Invalid settings path")?)?;
         if contains_path(&workspace, &config_parent)? || contains_path(&temp, &config_parent)? {
-            return Err("Data roots cannot contain the application settings directory".into());
+            return Err("[codelearn:settings-root] Data roots cannot contain the application settings directory".into());
         }
         for path in [&workspace, &temp] {
             fs::create_dir_all(path)
@@ -222,7 +222,10 @@ impl Workspace {
         let workspace = canonical(&roots.workspace)?;
         let temp = canonical(&roots.temp)?;
         if workspace != roots.workspace || temp != roots.temp {
-            return Err("Workspace or Temp changed; apply settings again".into());
+            return Err(
+                "[codelearn:workspace-changed] Workspace or Temp changed; apply settings again"
+                    .into(),
+            );
         }
         separate(&workspace, &temp)?;
         let path = workspace.join(area.name());
@@ -302,7 +305,7 @@ impl Workspace {
             path.extension().and_then(|ext| ext.to_str()),
             Some("c" | "h" | "txt")
         ) {
-            return Err("The editor supports only .c, .h and .txt working files".into());
+            return Err("[codelearn:editor-extension] The editor supports only .c, .h and .txt working files".into());
         }
         Ok(path)
     }
@@ -311,17 +314,20 @@ impl Workspace {
         let path = self.editable_path(relative)?;
         let bytes = fs::read(path).map_err(|e| format!("Cannot read file: {e}"))?;
         String::from_utf8(bytes)
-            .map_err(|_| "This file is not UTF-8 text; its contents were not changed".into())
+            .map_err(|_| "[codelearn:file-encoding] This file is not UTF-8 text; its contents were not changed".into())
     }
 
     pub fn save_authored(&self, relative: &str, content: &str, expected: &str) -> Result<()> {
         let path = self.editable_path(relative)?;
         if self.read_authored(relative)? != expected {
-            return Err("The file changed outside the editor. Your edits are still open; reload only if you want to discard them".into());
+            return Err("[codelearn:file-external-change] The file changed outside the editor. Your edits are still open; reload only if you want to discard them".into());
         }
         let permissions = safe_metadata(&path)?.permissions();
         if permissions.readonly() {
-            return Err("The file is read-only. Your edits have not been saved".into());
+            return Err(
+                "[codelearn:file-readonly] The file is read-only. Your edits have not been saved"
+                    .into(),
+            );
         }
         let mut temporary =
             tempfile::NamedTempFile::new_in(path.parent().ok_or("Invalid file path")?)
@@ -334,7 +340,7 @@ impl Workspace {
         // Recheck after writing the temporary file. This is conflict protection,
         // not a lock against concurrent external writers.
         if self.read_authored(relative)? != expected {
-            return Err("The file changed while saving. Your edits have not been saved".into());
+            return Err("[codelearn:file-save-race] The file changed while saving. Your edits have not been saved".into());
         }
         temporary
             .persist(&path)
@@ -364,7 +370,9 @@ fn resolve_directory(path: &Path) -> Result<PathBuf> {
         .split(|byte| *byte == b'/' || (cfg!(windows) && *byte == b'\\'))
         .any(|part| part == b"..");
     if !path.is_absolute() || has_parent {
-        return Err("Choose an absolute directory without '..'".into());
+        return Err(
+            "[codelearn:absolute-directory] Choose an absolute directory without '..'".into(),
+        );
     }
     let mut existing = path;
     let mut missing = Vec::new();
@@ -380,7 +388,7 @@ fn resolve_directory(path: &Path) -> Result<PathBuf> {
     }
     let mut resolved = canonical(existing)?;
     if !resolved.is_dir() {
-        return Err("Selected path is not a directory".into());
+        return Err("[codelearn:not-directory] Selected path is not a directory".into());
     }
     for part in missing.into_iter().rev() {
         resolved.push(part);
@@ -391,7 +399,7 @@ fn resolve_directory(path: &Path) -> Result<PathBuf> {
 fn separate(workspace: &Path, temp: &Path) -> Result<()> {
     if contains_path(workspace, temp)? || contains_path(temp, workspace)? {
         return Err(
-            "Workspace and CodeLearnTemp must be separate, non-overlapping directories".into(),
+            "[codelearn:workspace-overlap] Workspace and CodeLearnTemp must be separate, non-overlapping directories".into(),
         );
     }
     Ok(())
@@ -738,14 +746,13 @@ mod tests {
             root.join("nested"),
             root.parent().unwrap().to_path_buf(),
         ] {
-            assert!(
-                workspace
-                    .apply(Preferences {
-                        workspace_root: Some(root.clone()),
-                        temp_root: Some(temp)
-                    })
-                    .is_err()
-            );
+            assert!(matches!(
+                workspace.apply(Preferences {
+                    workspace_root: Some(root.clone()),
+                    temp_root: Some(temp)
+                }),
+                Err(error) if error.starts_with("[codelearn:workspace-overlap]")
+            ));
         }
         // A sibling with the same string prefix is a separate directory.
         workspace
@@ -1016,7 +1023,12 @@ mod tests {
         fs::set_permissions(&path, permissions).unwrap();
         assert_eq!(fs::read(&path).unwrap(), external.as_bytes());
         fs::write(root.join("invalid.h"), [0xff, 0xfe]).unwrap();
-        assert!(workspace.read_authored("invalid.h").is_err());
+        assert!(
+            workspace
+                .read_authored("invalid.h")
+                .unwrap_err()
+                .starts_with("[codelearn:file-encoding]")
+        );
         assert!(workspace.save_authored("invalid.h", "", "").is_err());
         assert_eq!(fs::read(root.join("invalid.h")).unwrap(), [0xff, 0xfe]);
         fs::write(root.join("image.bin"), "text").unwrap();

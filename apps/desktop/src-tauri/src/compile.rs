@@ -77,7 +77,7 @@ impl DesktopState {
     pub fn operate<T>(&self, operation: impl FnOnce(&Mutex<Desktop>) -> Result<T>) -> Result<T> {
         self.busy
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .map_err(|_| "Another operation is in progress. Please wait for it to finish")?;
+            .map_err(|_| "[codelearn:busy] Another operation is in progress. Please wait for it to finish")?;
         struct Reset<'a>(&'a AtomicBool);
         impl Drop for Reset<'_> {
             fn drop(&mut self) {
@@ -103,7 +103,10 @@ fn ensure_build(state: &Mutex<Desktop>) -> Result<()> {
     let mut desktop = lock(state)?;
     desktop.finish_compile(prepared, result);
     if desktop.current.is_none() {
-        return Err("Build failed. Review the build output before trying again".into());
+        return Err(
+            "[codelearn:build-fail] Build failed. Review the build output before trying again"
+                .into(),
+        );
     }
     Ok(())
 }
@@ -252,7 +255,9 @@ impl Desktop {
     pub fn open(&mut self, relative: String, discard: bool) -> Result<Document> {
         self.require_file(&relative)?;
         if self.editors.get(&relative).is_some_and(|e| e.dirty) && !discard {
-            return Err("Save or discard this file before reloading it".into());
+            return Err(
+                "[codelearn:reload-dirty] Save or discard this file before reloading it".into(),
+            );
         }
         let document = Document {
             content: self.workspace.read_authored(&relative)?,
@@ -275,7 +280,7 @@ impl Desktop {
             .get_mut(relative)
             .ok_or("This file is not open")?;
         if editor.document.relative_path != relative {
-            return Err("The open file has changed".into());
+            return Err("[codelearn:open-file-changed] The open file has changed".into());
         }
         editor.dirty = dirty;
         if dirty {
@@ -292,7 +297,7 @@ impl Desktop {
             .get_mut(relative)
             .ok_or("This file is not open")?;
         if editor.document.relative_path != relative {
-            return Err("The open file has changed".into());
+            return Err("[codelearn:open-file-changed] The open file has changed".into());
         }
         self.workspace
             .save_authored(relative, &content, &editor.document.content)?;
@@ -412,7 +417,7 @@ impl Desktop {
             .get(id)
             .ok_or("Scan or validate the tool again")?;
         if !candidate.validation.usable {
-            return Err("This tool did not pass validation".into());
+            return Err("[codelearn:tool-invalid] This tool did not pass validation".into());
         }
         let selection = SelectedTool {
             path: candidate.path.clone(),
@@ -444,9 +449,9 @@ impl Desktop {
         let gcc = self
             .gcc
             .as_ref()
-            .ok_or("Select a validated GCC before compiling")?;
+            .ok_or("[codelearn:gcc-required] Select a validated GCC before compiling")?;
         if self.targets.primary.is_none() {
-            return Err("Choose a primary .c file to compile".into());
+            return Err("[codelearn:primary-source] Choose a primary .c file to compile".into());
         }
         let (files, includes) = self.resolve_targets(&self.targets)?;
         let (_, temp) = self.workspace.compile_roots()?;
@@ -481,7 +486,10 @@ impl Desktop {
             return Ok(false);
         }
         self.resolve_targets(&self.targets)?;
-        let gcc = self.gcc.as_ref().ok_or("Choose GCC in Settings")?;
+        let gcc = self
+            .gcc
+            .as_ref()
+            .ok_or("[codelearn:gcc-settings] Choose GCC in Settings")?;
         Ok(gcc.path == inputs.request.gcc
             && tool_stamp(&gcc.path)? == inputs.compiler_stamp
             && self.source_snapshot()? == inputs.sources)
@@ -493,7 +501,7 @@ impl Desktop {
             Ok(true) => true,
             Ok(false) => {
                 error = Some(
-                    "Sources changed during compilation. Compile again after reviewing your files"
+                    "[codelearn:sources-changed] Sources changed during compilation. Compile again after reviewing your files"
                         .into(),
                 );
                 false
@@ -534,7 +542,7 @@ impl Desktop {
         let current = self
             .current
             .as_ref()
-            .ok_or("Compile the current saved sources successfully before running")?;
+            .ok_or("[codelearn:compile-required] Compile the current saved sources successfully before running")?;
         let authored = self.workspace.authored_path(
             &self
                 .unit
@@ -676,7 +684,7 @@ impl Desktop {
         for editor in self.editors.values() {
             if editor.dirty {
                 return Err(
-                    "Save all changes in this exercise or project before building or running"
+                    "[codelearn:documents-dirty] Save all changes in this exercise or project before building or running"
                         .into(),
                 );
             }
@@ -686,8 +694,8 @@ impl Desktop {
                 != editor.document.content
             {
                 return Err(format!(
-                    "{} changed outside the editor. Reload it before continuing",
-                    editor.document.display_path
+                    "[codelearn:document-external-change] {}",
+                    serde_json::json!({ "path": editor.document.display_path })
                 ));
             }
         }
@@ -722,7 +730,7 @@ impl Desktop {
         let gdb = self
             .gdb
             .as_ref()
-            .ok_or("Choose a valid GDB in Settings before debugging")?;
+            .ok_or("[codelearn:gdb-required] Choose a valid GDB in Settings before debugging")?;
         let mut request = DebugRequest::new(run.artifact, gdb.path.clone(), run.workspace_root);
         request.stdin = run.stdin;
         let unit = self.unit.as_ref().ok_or("Open an exercise or project")?;
@@ -769,7 +777,7 @@ fn push_unique(paths: &mut Vec<PathBuf>, path: PathBuf) -> Result<()> {
         if same_file::is_same_file(previous, &path)
             .map_err(|e| format!("Cannot compare selected files: {e}"))?
         {
-            return Err("The same file or directory cannot be selected twice".into());
+            return Err("[codelearn:duplicate-selection] The same file or directory cannot be selected twice".into());
         }
     }
     paths.push(path);
@@ -779,7 +787,9 @@ fn push_unique(paths: &mut Vec<PathBuf>, path: PathBuf) -> Result<()> {
 fn process_error(failure: &ProcessFailure) -> String {
     match failure {
         ProcessFailure::Start(cause) => format!("Cannot start the compiler: {cause}"),
-        ProcessFailure::Timeout => "Compilation exceeded its time limit".into(),
+        ProcessFailure::Timeout => {
+            "[codelearn:build-timeout] Compilation exceeded its time limit".into()
+        }
         ProcessFailure::Wait(cause) => format!("Cannot wait for the compiler: {cause}"),
         ProcessFailure::Capture(cause) => format!("Cannot read compiler output: {cause}"),
     }
@@ -792,9 +802,16 @@ fn build_error(failure: &BuildFailure) -> String {
         }
         BuildFailure::Io(cause) => format!("Cannot prepare compilation: {cause}"),
         BuildFailure::Process(cause) => process_error(cause),
-        BuildFailure::Compile => "The compiler reported an error. See the output below".into(),
-        BuildFailure::MissingArtifact => "The compiler did not produce an executable".into(),
-        BuildFailure::Cleanup => "Compilation cleanup failed. See the details below".into(),
+        BuildFailure::Compile => {
+            "[codelearn:build-compiler-error] The compiler reported an error. See the output below"
+                .into()
+        }
+        BuildFailure::MissingArtifact => {
+            "[codelearn:build-missing-artifact] The compiler did not produce an executable".into()
+        }
+        BuildFailure::Cleanup => {
+            "[codelearn:build-cleanup] Compilation cleanup failed. See the details below".into()
+        }
     }
 }
 
@@ -852,6 +869,24 @@ mod tests {
     }
 
     #[test]
+    fn build_failure_messages_have_stable_identities() {
+        for (failure, identity) in [
+            (
+                BuildFailure::Process(ProcessFailure::Timeout),
+                "[codelearn:build-timeout]",
+            ),
+            (
+                BuildFailure::MissingArtifact,
+                "[codelearn:build-missing-artifact]",
+            ),
+            (BuildFailure::Cleanup, "[codelearn:build-cleanup]"),
+            (BuildFailure::Compile, "[codelearn:build-compiler-error]"),
+        ] {
+            assert!(build_error(&failure).starts_with(identity));
+        }
+    }
+
+    #[test]
     fn protects_unsaved_edits_targets_and_exclusive_operations() {
         let (_directory, state) = fixture();
         state
@@ -860,6 +895,12 @@ mod tests {
                 desktop.open("project/main%2Ec".into(), false)?;
                 assert!(desktop.prepare_run(String::new()).is_err());
                 desktop.set_dirty("project/main%2Ec", true)?;
+                assert!(
+                    desktop
+                        .check_documents()
+                        .unwrap_err()
+                        .starts_with("[codelearn:documents-dirty]")
+                );
                 assert!(desktop.prepare_compile().is_err());
                 assert!(desktop.prepare_run(String::new()).is_err());
                 desktop.open("project/math%2Eh".into(), false)?;

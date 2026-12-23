@@ -1,3 +1,4 @@
+import { useI18n } from './i18n/I18nProvider'
 import { useEffect, useRef } from 'react'
 import * as monaco from 'monaco-editor/editor/editor.api.js'
 import 'monaco-editor/features/codeEditor/register.js'
@@ -5,6 +6,7 @@ import 'monaco-editor/features/tokenization/register.js'
 import 'monaco-editor/features/bracketMatching/register.js'
 import 'monaco-editor/features/clipboard/register.js'
 import 'monaco-editor/features/find/register.js'
+import 'monaco-editor/features/codicon/register.js'
 import 'monaco-editor/languages/definitions/cpp/register.js'
 import EditorWorker from 'monaco-editor/editor/editor.worker.js?worker'
 
@@ -21,6 +23,7 @@ type Props = {
 }
 
 export default function Editor({ initialValue, filename, readOnly, onChange, breakpoints, currentLine, onBreakpoint }: Props) {
+  const { t, effective, locale } = useI18n()
   const container = useRef<HTMLDivElement>(null)
   const instance = useRef<monaco.editor.IStandaloneCodeEditor | null>(null)
   const changed = useRef(onChange)
@@ -34,7 +37,7 @@ export default function Editor({ initialValue, filename, readOnly, onChange, bre
     const editor = monaco.editor.create(container.current!, {
       model, readOnly, automaticLayout: true, minimap: { enabled: false },
       fontSize: 14, lineNumbers: 'on', scrollBeyondLastLine: false, glyphMargin: true,
-      ariaLabel: `Edit ${filename}`, quickSuggestions: false,
+      ariaLabel: t('Edit {filename}', { filename }), theme: effective === 'dark' ? 'vs-dark' : 'vs', quickSuggestions: false,
       wordBasedSuggestions: 'off', suggestOnTriggerCharacters: false,
     })
     instance.current = editor
@@ -50,13 +53,15 @@ export default function Editor({ initialValue, filename, readOnly, onChange, bre
   }, [])
 
   useEffect(() => { instance.current?.updateOptions({ readOnly }) }, [readOnly])
+  useEffect(() => { monaco.editor.setTheme(effective === 'dark' ? 'vs-dark' : 'vs') }, [effective])
+  useEffect(() => { instance.current?.updateOptions({ ariaLabel: t('Edit {filename}', { filename }) }) }, [locale, filename])
   useEffect(() => {
-    const marks: monaco.editor.IModelDeltaDecoration[] = breakpoints.map(line => ({ range: new monaco.Range(line, 1, line, 1), options: { glyphMarginClassName: 'breakpoint-marker', glyphMarginHoverMessage: { value: 'Breakpoint' } } }))
+    const marks: monaco.editor.IModelDeltaDecoration[] = breakpoints.map(line => ({ range: new monaco.Range(line, 1, line, 1), options: { glyphMarginClassName: 'breakpoint-marker', glyphMarginHoverMessage: { value: t('Breakpoint') } } }))
     if (currentLine) {
       marks.push({ range: new monaco.Range(currentLine, 1, currentLine, 1), options: { isWholeLine: true, className: 'paused-line' } })
       instance.current?.revealLineInCenterIfOutsideViewport(currentLine)
     }
     decorations.current?.set(marks)
-  }, [breakpoints, currentLine])
+  }, [breakpoints, currentLine, locale])
   return <div className="code-editor" ref={container} />
 }
