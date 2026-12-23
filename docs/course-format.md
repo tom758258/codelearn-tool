@@ -40,9 +40,9 @@ Import a complete ordinary C folder from **Projects → Import project**. It nee
 
 ## Removing workspace copies / 移除工作區副本
 
-Choose **Remove** beside an imported course or project. Confirming permanently deletes the course's original workspace copy and all student exercise copies (including saved changes), or the project's working copy and compile settings. The external source and other items/versions are unchanged. The current bundled ID/version is protected, while earlier versions can be removed. Removal is refused for a dirty target or while busy. A missing registered copy is explicitly identified before confirmation; a successful catalog update with incomplete cleanup reports retained locations. Re-importing the same version or project creates fresh copies. The staged operation is not a crash-recovery system.
+Choose **Remove** beside an imported course or project. Confirming permanently deletes the course's original workspace copy and all student exercise copies (including saved changes), or the project's working copy and compile settings. The external source and other items/versions are unchanged. The current bundled ID/version is protected, while earlier versions can be removed. Removal is refused for a dirty target or while busy. A missing registered copy is explicitly identified before confirmation; a successful catalog update with incomplete cleanup reports retained locations. Re-importing the same version or project creates fresh copies. The staged operation is not a crash-recovery system. If the removal result is unknown, **Retry checking the workspace** only refreshes the list. Already-open files from another item remain editable and savable; other workspace actions stay blocked. Closing still protects unsaved changes and requires confirmation of the unresolved result.
 
-在匯入課程或專案旁選擇 **移除**。確認後會永久刪除課程原始教材副本、所有學生練習副本及已儲存的修改，或專案工作副本及編譯設定。外部來源及其他項目／版本不變。現行內建教材 ID 與版本受保護，舊版可移除。目標有未儲存修改或程式忙碌時禁止移除。已登記副本遺失時在確認前明確提示；清單已更新但清理不完整時回報殘留位置。重新匯入同版本教材或專案會建立全新副本。暫存改名流程不是當機復原系統。
+在匯入課程或專案旁選擇 **移除**。確認後會永久刪除課程原始教材副本、所有學生練習副本及已儲存的修改，或專案工作副本及編譯設定。外部來源及其他項目／版本不變。現行內建教材 ID 與版本受保護，舊版可移除。目標有未儲存修改或程式忙碌時禁止移除。已登記副本遺失時在確認前明確提示；清單已更新但清理不完整時回報殘留位置。重新匯入同版本教材或專案會建立全新副本。暫存改名流程不是當機復原系統。 若移除結果不明，**重試檢查工作區**只重新取得清單，不會重新移除；仍可編輯及儲存其他項目已開啟的檔案，其他工作區操作暫停。關閉程式仍會保護未儲存修改，且需確認尚未釐清的移除結果。
 
 ## Bundled C course / 內建 C 課程
 
