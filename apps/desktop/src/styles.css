@@ -99,7 +99,10 @@ dialog .actions { margin-top: 20px; justify-content: flex-end; }
 .course-text p { margin: 8px 0; line-height: 1.7; }
 .course-text li { line-height: 1.7; }
 .course-text :is(p, ul, ol) { max-width: 54em; }
-.course-text p:has(img) { max-width: none; }
+/* Keep media at the available width, including inside nested lists.
+   Ordinary list siblings retain the reading measure minus the list indent. */
+.course-text :is(p, ul, ol):has(img, pre) { max-width: none; }
+.course-text :is(ul, ol):has(img, pre) > li:not(:has(img, pre)) { max-width: calc(54em - 40px); }
 .course-text img { display: block; max-width: 100%; height: auto; margin: 12px 0; }
 .course-text pre { white-space: pre; overflow-wrap: normal; }
 .course-text blockquote { border-left: 3px solid #739bc5; padding-left: 16px; margin-left: 0; }
