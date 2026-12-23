@@ -5,7 +5,7 @@
   --control-border: #7b8b9e;
   --panel: #fff;
   --hover: #e8eff6;
-  --hover-border: #6f8eac;
+  --hover-border: #6484a3;
   --focus: #2463a2;
   --primary: #245f9b;
   --primary-hover: #194a7b;
@@ -220,6 +220,7 @@ th, td { border-bottom: 1px solid var(--border); padding: 8px; overflow-wrap: an
 .breakpoint-marker { background: var(--breakpoint); border-radius: 50%; width: 12px !important; height: 12px !important; margin: 4px; }
 .paused-line { background: var(--paused-line); }
 .settings-page { max-width: 900px; }
+:root[data-theme="dark"] .settings-page input::placeholder { color: var(--muted); opacity: 1; }
 @media (max-width: 760px) {
   .learning-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .library ul, .library ol { display: flex; flex-wrap: wrap; gap: 6px; }
