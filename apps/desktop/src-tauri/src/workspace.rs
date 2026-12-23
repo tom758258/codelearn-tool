@@ -102,7 +102,7 @@ impl Workspace {
             default_workspace,
             default_temp,
             preferences: Preferences::default(),
-            active: Err("Workspace is not ready".into()),
+            active: Err("[codelearn:workspace-unready] Workspace is not ready".into()),
             gcc: None,
             gdb: None,
         };
@@ -144,7 +144,7 @@ impl Workspace {
         let config_parent =
             resolve_directory(self.config_file.parent().ok_or("Invalid settings path")?)?;
         if contains_path(&workspace, &config_parent)? || contains_path(&temp, &config_parent)? {
-            return Err("Data roots cannot contain the application settings directory".into());
+            return Err("[codelearn:settings-root] Data roots cannot contain the application settings directory".into());
         }
         for path in [&workspace, &temp] {
             fs::create_dir_all(path)
@@ -222,7 +222,10 @@ impl Workspace {
         let workspace = canonical(&roots.workspace)?;
         let temp = canonical(&roots.temp)?;
         if workspace != roots.workspace || temp != roots.temp {
-            return Err("Workspace or Temp changed; apply settings again".into());
+            return Err(
+                "[codelearn:workspace-changed] Workspace or Temp changed; apply settings again"
+                    .into(),
+            );
         }
         separate(&workspace, &temp)?;
         let path = workspace.join(area.name());
@@ -302,7 +305,7 @@ impl Workspace {
             path.extension().and_then(|ext| ext.to_str()),
             Some("c" | "h" | "txt")
         ) {
-            return Err("The editor supports only .c, .h and .txt working files".into());
+            return Err("[codelearn:editor-extension] The editor supports only .c, .h and .txt working files".into());
         }
         Ok(path)
     }
@@ -317,11 +320,14 @@ impl Workspace {
     pub fn save_authored(&self, relative: &str, content: &str, expected: &str) -> Result<()> {
         let path = self.editable_path(relative)?;
         if self.read_authored(relative)? != expected {
-            return Err("The file changed outside the editor. Your edits are still open; reload only if you want to discard them".into());
+            return Err("[codelearn:file-external-change] The file changed outside the editor. Your edits are still open; reload only if you want to discard them".into());
         }
         let permissions = safe_metadata(&path)?.permissions();
         if permissions.readonly() {
-            return Err("The file is read-only. Your edits have not been saved".into());
+            return Err(
+                "[codelearn:file-readonly] The file is read-only. Your edits have not been saved"
+                    .into(),
+            );
         }
         let mut temporary =
             tempfile::NamedTempFile::new_in(path.parent().ok_or("Invalid file path")?)
@@ -334,7 +340,7 @@ impl Workspace {
         // Recheck after writing the temporary file. This is conflict protection,
         // not a lock against concurrent external writers.
         if self.read_authored(relative)? != expected {
-            return Err("The file changed while saving. Your edits have not been saved".into());
+            return Err("[codelearn:file-save-race] The file changed while saving. Your edits have not been saved".into());
         }
         temporary
             .persist(&path)
@@ -364,7 +370,9 @@ fn resolve_directory(path: &Path) -> Result<PathBuf> {
         .split(|byte| *byte == b'/' || (cfg!(windows) && *byte == b'\\'))
         .any(|part| part == b"..");
     if !path.is_absolute() || has_parent {
-        return Err("Choose an absolute directory without '..'".into());
+        return Err(
+            "[codelearn:absolute-directory] Choose an absolute directory without '..'".into(),
+        );
     }
     let mut existing = path;
     let mut missing = Vec::new();
@@ -380,7 +388,7 @@ fn resolve_directory(path: &Path) -> Result<PathBuf> {
     }
     let mut resolved = canonical(existing)?;
     if !resolved.is_dir() {
-        return Err("Selected path is not a directory".into());
+        return Err("[codelearn:not-directory] Selected path is not a directory".into());
     }
     for part in missing.into_iter().rev() {
         resolved.push(part);

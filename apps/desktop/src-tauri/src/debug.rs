@@ -132,14 +132,16 @@ impl DebugControl {
         {
             let control = self.lock();
             if !control.view.active || control.view.stopping || control.view.id != id {
-                return Err("This debug session has ended or is stopping".into());
+                return Err(
+                    "[codelearn:debug-ended] This debug session has ended or is stopping".into(),
+                );
             }
             control
                 .commands
                 .as_ref()
                 .ok_or("The debugger is still starting")?
                 .try_send((action, tx))
-                .map_err(|_| "The debugger is busy; wait for the previous command")?;
+                .map_err(|_| "[codelearn:debug-busy] The debugger is busy; wait for the previous command")?;
         }
         rx.recv_timeout(Duration::from_secs(35)).map_err(|_| {
             "The debugger did not confirm the command; use Stop before continuing".to_string()
@@ -424,7 +426,10 @@ impl DebugControl {
             }
             Action::RemoveBreakpoint { id } => {
                 if !self.lock().view.breakpoints.iter().any(|b| b.id == id) {
-                    return Err("This breakpoint is no longer available".into());
+                    return Err(
+                        "[codelearn:breakpoint-unavailable] This breakpoint is no longer available"
+                            .into(),
+                    );
                 }
                 session.remove_breakpoint(&id).map_err(command_error)?;
                 self.lock().view.breakpoints.retain(|b| b.id != id);

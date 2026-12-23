@@ -1,17 +1,19 @@
+import { I18nProvider, useI18n } from './i18n/I18nProvider'
+import { messageText, type DisplayMessage, type MessageKey } from './i18n'
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { invoke } from '@tauri-apps/api/core'
+import { invoke, errorMessage } from './i18n/errors'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { open } from '@tauri-apps/plugin-dialog'
 import CourseText from './CourseText'
 import Workbench from './Workbench'
-import SettingsPanel from './SettingsPanel'
+import SettingsPanel, { AppearanceSettings } from './SettingsPanel'
 import type { Breakpoint, CompileState, Course, DebugAction, DebugOutput, DebugStatus, Document, Library, OpenDocument, RunOutput, RunStatus, Settings, Targets, Unit, UnitKey } from './types'
 import codelearnIcon from '../src-tauri/icons/codelearn-icon.png'
 import './styles.css'
 
 type Choice = 'save' | 'discard' | 'cancel' | 'confirm'
-type Question = { kind: 'save' | 'cleanup' | 'reset'; text: string }
+type Question = { kind: 'save' | 'cleanup' | 'reset'; text: MessageKey }
 type Session = { id: string; kind: 'run' | 'debug'; done: Promise<void>; stopTask: Promise<void> | null; submitted: boolean; settled: boolean; stopRequested: boolean }
 type Reply<T> = { Ok: T } | { Err: string }
 const pause = (ms: number) => new Promise<void>(resolve => window.setTimeout(resolve, ms))
@@ -19,6 +21,7 @@ const emptyCompile = (): CompileState => ({ targets: { primary: null, additional
 const dirty = (doc: OpenDocument) => doc.value !== doc.content
 
 function App() {
+  const { t } = useI18n()
   const [page, setPage] = useState<'Courses' | 'Projects' | 'Settings'>('Courses')
   const [settings, setSettings] = useState<Settings | null>(null)
   const [library, setLibrary] = useState<Library>({ courses: [], projects: [] })
@@ -29,9 +32,9 @@ function App() {
   const [compilation, setCompilation] = useState<CompileState>(emptyCompile)
   const [busy, setBusy] = useState(true)
   const [closing, setClosing] = useState(false)
-  const [activity, setActivity] = useState('Loading…')
-  const [error, setError] = useState('')
-  const [message, setMessage] = useState('')
+  const [activity, setActivity] = useState<DisplayMessage | ''>('Loading…')
+  const [error, setError] = useState<DisplayMessage | ''>('')
+  const [message, setMessage] = useState<MessageKey | ''>('')
   const [question, setQuestion] = useState<Question | null>(null)
   const [stdin, setStdin] = useState('')
   const [runOutput, setRunOutput] = useState<RunOutput | null>(null)
@@ -68,13 +71,13 @@ function App() {
     await updates.current
     for (const doc of Object.values(docs.current)) await invoke('set_editor_dirty', { relativePath: doc.relative_path, dirty: dirty(doc) })
   }
-  async function perform(action: () => Promise<void>, label = 'Working…') {
+  async function perform(action: () => Promise<void>, label: DisplayMessage = 'Working…') {
     if (operating.current) return
     operating.current = true; setBusy(true); setActivity(label); setError(''); setMessage('')
     try { await syncEditor(); await action() }
-    catch (cause) { setError(String(cause)) }
+    catch (cause) { setError(errorMessage(cause)) }
     finally {
-      try { await syncEditor(); await refreshCompile() } catch (cause) { setError(previous => previous || String(cause)) }
+      try { await syncEditor(); await refreshCompile() } catch (cause) { setError(previous => previous || errorMessage(cause)) }
       operating.current = false; setBusy(false); setActivity('')
     }
   }
@@ -84,7 +87,7 @@ function App() {
       setLibrary(await invoke<Library>('ensure_builtin_course'))
     } catch (cause) {
       // A failed built-in import must not hide already imported courses or projects.
-      setError(`Built-in course could not be loaded: ${String(cause)}`)
+      setError({ key: "Built-in course could not be loaded", details: String(cause) })
       setLibrary(await invoke<Library>('get_library'))
     }
   }
@@ -95,7 +98,7 @@ function App() {
         setSettings(current)
         if (!current.error) await refreshCoursesWithBuiltIn()
         setCompilation(await invoke<CompileState>('restore_toolchains'))
-      } catch (cause) { setError(String(cause)) }
+      } catch (cause) { setError(errorMessage(cause)) }
       finally { operating.current = false; setBusy(false); setActivity('') }
     })()
     let disposed = false
@@ -103,7 +106,7 @@ function App() {
       if (allowClose.current) return
       event.preventDefault(); closeAction.current()
     })
-    void stop.then(unlisten => { if (disposed) unlisten() }).catch(cause => setError(String(cause)))
+    void stop.then(unlisten => { if (disposed) unlisten() }).catch(cause => setError(errorMessage(cause)))
     return () => { disposed = true; void stop.then(unlisten => unlisten()).catch(() => {}) }
   }, [])
   useEffect(() => { if (question && !dialog.current?.open) dialog.current?.showModal() }, [question])
@@ -123,7 +126,7 @@ function App() {
     }
     setMessage('Changes saved.')
   }
-  async function beforeSwitch(text: string): Promise<boolean | null> {
+  async function beforeSwitch(text: MessageKey): Promise<boolean | null> {
     if (!Object.values(docs.current).some(dirty)) return false
     const choice = await ask({ kind: 'save', text })
     if (choice === 'cancel') return null
@@ -133,13 +136,14 @@ function App() {
   function clearUnit(next: Unit | null) {
     setUnit(next); changeDocs({}); setActiveFile(''); setBreakpoints([]); setStdin(''); setRunOutput(null); setDebugView(null)
   }
-  async function leaveUnit(reason: string) {
+  async function leaveUnit(reason: MessageKey) {
     const discardChanges = await beforeSwitch(reason)
     if (discardChanges === null) return false
     await invoke('open_unit', { key: null, discardChanges }); clearUnit(null)
     return true
   }
   function switchPage(next: typeof page) {
+    if (next === 'Settings' && !unit && !ready && !locked) { setPage(next); return }
     if (next !== page) void perform(async () => { if (await leaveUnit('Save changes before leaving this exercise or project?')) setPage(next) })
   }
   async function loadDocument(path: string, reload = false) {
@@ -178,7 +182,7 @@ function App() {
   }
   function importFolder(isCourse: boolean) {
     void perform(async () => {
-      const source = await open({ directory: true, multiple: false, title: isCourse ? 'Import Course Folder' : 'Import Project Folder' })
+      const source = await open({ directory: true, multiple: false, title: isCourse ? t("Import Course Folder") : t("Import Project Folder") })
       if (!source) return
       setLibrary(await invoke<Library>('import_learning', { source, course: isCourse }))
       setMessage(isCourse ? 'Course imported. Choose it to start reading.' : 'Project imported. Choose it to edit your copy.')
@@ -192,13 +196,13 @@ function App() {
     changeDocs({ ...docs.current, [path]: next })
     if (dirty(next)) setCompilation(previous => ({ ...previous, build_valid: false }))
     if (session?.kind === 'debug') { void stopSession(); return }
-    if (dirty(current) !== dirty(next)) updates.current = updates.current.then(() => invoke<void>('set_editor_dirty', { relativePath: path, dirty: dirty(next) })).catch(cause => { setError(String(cause)) })
+    if (dirty(current) !== dirty(next)) updates.current = updates.current.then(() => invoke<void>('set_editor_dirty', { relativePath: path, dirty: dirty(next) })).catch(cause => { setError(errorMessage(cause)) })
   }
   async function recoverRun(cause: unknown): Promise<RunOutput> {
     for (;;) {
       let status: RunStatus
       try { status = await invoke<RunStatus>('get_run_state') }
-      catch (error) { setError(`Cannot confirm program completion. Stop remains available. ${String(error)}`); await pause(250); continue }
+      catch (error) { setError({ key: "Cannot confirm program completion. Stop remains available.", details: String(error) }); await pause(250); continue }
       if (status.active) { await pause(100); continue }
       if (status.output) return status.output
       if (!status.error) rememberCleanup(['The run result could not be recovered. Process cleanup could not be confirmed.'])
@@ -209,7 +213,7 @@ function App() {
     for (;;) {
       let status: DebugStatus
       try { status = await invoke<DebugStatus>('get_debug_state') }
-      catch (error) { setError(`Cannot confirm debugger completion. Stop remains available. ${String(error)}`); await pause(250); continue }
+      catch (error) { setError({ key: "Cannot confirm debugger completion. Stop remains available.", details: String(error) }); await pause(250); continue }
       if (status.id !== id) {
         rememberCleanup(['The debugger result could not be recovered. Cleanup could not be confirmed.'])
         throw new Error(String(cause))
@@ -228,7 +232,7 @@ function App() {
         try {
           const status = await invoke<DebugStatus>('get_debug_state')
           if (activeSession.current === session && status.id === session.id) setDebugView(status)
-        } catch (cause) { setError(`Cannot read debugger state: ${String(cause)}`) }
+        } catch (cause) { setError({ key: "Cannot read debugger state", details: String(cause) }) }
       }
       await pause(120)
     }
@@ -276,7 +280,7 @@ function App() {
     session.stopTask = (async () => {
       while (!session.settled && session.submitted) {
         try { if (await invoke<boolean>(session.kind === 'run' ? 'stop_run' : 'stop_debug', session.kind === 'debug' ? { id: session.id } : {})) return }
-        catch (cause) { setError(`Could not request stop: ${String(cause)}`) }
+        catch (cause) { setError({ key: "Could not request stop", details: String(cause) }) }
         await pause(25)
       }
     })()
@@ -290,7 +294,7 @@ function App() {
       await invoke('debug_action', { id: session.id, action })
       const status = await invoke<DebugStatus>('get_debug_state')
       if (activeSession.current === session && status.id === session.id) setDebugView(status)
-    } catch (cause) { setError(String(cause)); throw cause }
+    } catch (cause) { setError(errorMessage(cause)); throw cause }
     finally { setDebugBusy(false) }
   }
   function toggleBreakpoint(file: string, line: number) {
@@ -322,7 +326,7 @@ function App() {
         })
         if (shouldClose && pendingCleanup.current.length && await ask({ kind: 'cleanup', text: 'Close with unresolved cleanup problems?' }) !== 'confirm') return
         if (shouldClose) { allowClose.current = true; await getCurrentWindow().close() }
-      } catch (cause) { allowClose.current = false; setError(String(cause)) }
+      } catch (cause) { allowClose.current = false; setError(errorMessage(cause)) }
       finally { closePending.current = false; setClosing(false) }
     })()
   }
@@ -348,15 +352,16 @@ function App() {
   }
 
   return <main>
-    <header><img className="mark" src={codelearnIcon} alt="" /><div><h1>CodeLearn Tool</h1><p>Read, write, and explore C.</p></div></header>
-    <nav className="main-nav" aria-label="Main navigation">{(['Courses', 'Projects', 'Settings'] as const).map(item => <button key={item} aria-current={page === item ? 'page' : undefined} disabled={locked} onClick={() => switchPage(item)}>{item}</button>)}</nav>
-    <div role="status" className="activity">{activity || message}</div>
-    {error && <div role="alert" className="error">{error}</div>}
-    {settings?.error && <div role="alert" className="error">{settings.error} Open Settings to choose an available workspace.</div>}
-    {compilation.tool_errors.length > 0 && <div role="alert" className="error">{compilation.tool_errors.map((error, i) => <p key={i}>{error}</p>)}<p>Review the selected tools in Settings.</p></div>}
-    {cleanupWarnings.length > 0 && <section className="error" role="alert"><h3>Cleanup needs attention</h3>{cleanupWarnings.map((warning, i) => <pre key={i}>{warning}</pre>)}</section>}
-    {page === 'Courses' && <div className="learning-layout"><aside className="library"><h2>Courses</h2><button disabled={locked || !ready} onClick={() => importFolder(true)}>Import course</button><ul>{library.courses.map(item => <li key={item.key}><button disabled={locked} aria-pressed={course?.key === item.key} onClick={() => openCourse(item.key)}>{item.title}<small>Version {item.version}</small></button></li>)}</ul>{!library.courses.length && <p className="hint">Import a complete course folder to start reading.</p>}{course && <><h3>Chapters</h3><ol>{course.data.chapters.map(chapter => <li key={chapter.id}><button disabled={locked} aria-pressed={course.chapter === chapter.id} onClick={() => void perform(async () => { if (await leaveUnit('Save changes before changing chapters?')) await showChapter(course.key, course.data, chapter.id) })}>{chapter.title}</button></li>)}</ol></>}</aside><article className="notebook">{course ? <><h2>{course.data.title}</h2><p className="hint">Version {course.data.version}</p>{course.data.chapters.find(chapter => chapter.id === course.chapter)?.blocks.map(block => <div key={block.id} className="notebook-block">{block.kind === 'content' ? <CourseText location={{ course: course.key, chapter: course.chapter, block: block.id }} courseId={course.data.id} text={course.text[block.id] ?? ''} /> : unit?.key.kind === 'course' && unit.key.course === course.key && unit.key.chapter === course.chapter && unit.key.block === block.id ? editorPanel() : <section className="exercise-card"><h3>{block.title}</h3><p>{block.files.join(' · ')}</p><button disabled={locked} onClick={() => void perform(() => activate({ kind: 'course', course: course.key, chapter: course.chapter, block: block.id }))}>Open exercise</button></section>}</div>)}</> : <section className="welcome"><h2>Learn one step at a time</h2><p>Choose a course to read its lessons and try the exercises. Your saved work stays separate from the original course.</p></section>}</article></div>}
-    {page === 'Projects' && <div className="learning-layout"><aside className="library"><h2>Projects</h2><button disabled={locked || !ready} onClick={() => importFolder(false)}>Import project</button><ul>{library.projects.map(project => <li key={project.key}><button disabled={locked} aria-pressed={unit?.key.kind === 'project' && unit.key.project === project.key} onClick={() => void perform(() => activate({ kind: 'project', project: project.key }))}>{project.title}</button></li>)}</ul><p className="hint">Import a complete C project folder. Compile sources are remembered for each project.</p></aside><article>{unit?.key.kind === 'project' ? editorPanel() : <section className="welcome"><h2>Work on a C project</h2><p>Choose a project to edit, build, run, and debug your working copy.</p></section>}</article></div>}
+    <header><img className="mark" src={codelearnIcon} alt="" /><div><h1>CodeLearn Tool</h1><p>{t("Read, write, and explore C.")}</p></div></header>
+    <nav className="main-nav" aria-label={t("Main navigation")}>{(['Courses', 'Projects', 'Settings'] as const).map(item => <button key={item} aria-current={page === item ? 'page' : undefined} disabled={locked} onClick={() => switchPage(item)}>{t(item)}</button>)}</nav>
+    <div role="status" className="activity">{activity ? messageText(activity, t) : message ? t(message) : null}</div>
+    {error && <div role="alert" className="error">{messageText(error, t)} {typeof error !== 'string' && error.details && <details><summary>{t('Technical details')}</summary><pre>{error.details}</pre></details>}</div>}
+    {settings?.error && <div role="alert" className="error">{t('Open Settings to choose an available workspace.')} {messageText(errorMessage(settings.error), t)} <details><summary>{t('Technical details')}</summary><pre>{settings.error}</pre></details></div>}
+    {compilation.tool_errors.length > 0 && <div role="alert" className="error">{compilation.tool_errors.map((error, i) => <details key={i}><summary>{messageText(errorMessage(error, 'Tool validation failed.'), t)}</summary><pre>{error}</pre></details>)}<p>{t("Review the selected tools in Settings.")}</p></div>}
+    {cleanupWarnings.length > 0 && <section className="error" role="alert"><h3>{t("Cleanup needs attention")}</h3>{cleanupWarnings.map((warning, i) => <pre key={i}>{warning}</pre>)}</section>}
+    {page === 'Courses' && <div className="learning-layout"><aside className="library"><h2>{t("Courses")}</h2><button disabled={locked || !ready} onClick={() => importFolder(true)}>{t("Import course")}</button><ul>{library.courses.map(item => <li key={item.key}><button disabled={locked} aria-pressed={course?.key === item.key} onClick={() => openCourse(item.key)}>{item.title}<small>{t('Version')} {item.version}</small></button></li>)}</ul>{!library.courses.length && <p className="hint">{t("Import a complete course folder to start reading.")}</p>}{course && <><h3>{t("Chapters")}</h3><ol>{course.data.chapters.map(chapter => <li key={chapter.id}><button disabled={locked} aria-pressed={course.chapter === chapter.id} onClick={() => void perform(async () => { if (await leaveUnit('Save changes before changing chapters?')) await showChapter(course.key, course.data, chapter.id) })}>{chapter.title}</button></li>)}</ol></>}</aside><article className="notebook">{course ? <><h2>{course.data.title}</h2><p className="hint">{t('Version')} {course.data.version}</p>{course.data.chapters.find(chapter => chapter.id === course.chapter)?.blocks.map(block => <div key={block.id} className="notebook-block">{block.kind === 'content' ? <CourseText location={{ course: course.key, chapter: course.chapter, block: block.id }} courseId={course.data.id} text={course.text[block.id] ?? ''} /> : unit?.key.kind === 'course' && unit.key.course === course.key && unit.key.chapter === course.chapter && unit.key.block === block.id ? editorPanel() : <section className="exercise-card"><h3>{block.title}</h3><p>{block.files.join(' · ')}</p><button disabled={locked} onClick={() => void perform(() => activate({ kind: 'course', course: course.key, chapter: course.chapter, block: block.id }))}>{t("Open exercise")}</button></section>}</div>)}</> : <section className="welcome"><h2>{t("Learn one step at a time")}</h2><p>{t("Choose a course to read its lessons and try the exercises. Your saved work stays separate from the original course.")}</p></section>}</article></div>}
+    {page === 'Projects' && <div className="learning-layout"><aside className="library"><h2>{t("Projects")}</h2><button disabled={locked || !ready} onClick={() => importFolder(false)}>{t("Import project")}</button><ul>{library.projects.map(project => <li key={project.key}><button disabled={locked} aria-pressed={unit?.key.kind === 'project' && unit.key.project === project.key} onClick={() => void perform(() => activate({ kind: 'project', project: project.key }))}>{project.title}</button></li>)}</ul><p className="hint">{t("Import a complete C project folder. Compile sources are remembered for each project.")}</p></aside><article>{unit?.key.kind === 'project' ? editorPanel() : <section className="welcome"><h2>{t("Work on a C project")}</h2><p>{t("Choose a project to edit, build, run, and debug your working copy.")}</p></section>}</article></div>}
+    {page === 'Settings' && !settings && <div className="settings-page"><AppearanceSettings /></div>}
     {page === 'Settings' && settings && <SettingsPanel settings={settings} compilation={compilation} locked={locked} ready={ready} perform={perform} onCompilation={setCompilation} onApply={async preferences => {
       const discardChanges = await beforeSwitch('Save changes before changing the workspace?')
       if (discardChanges === null) return
@@ -364,8 +369,8 @@ function App() {
       setSettings(next); clearUnit(null); setCourse(null)
       await refreshCoursesWithBuiltIn(); setMessage('Workspace settings saved.')
     }} />}
-    <dialog ref={dialog} onCancel={event => { event.preventDefault(); choose('cancel') }}><h2>{question?.kind === 'save' ? 'Unsaved changes' : question?.kind === 'reset' ? 'Reset exercise' : 'Cleanup warning'}</h2><p>{question?.text}</p><div className="actions">{question?.kind === 'save' ? <><button onClick={() => choose('cancel')}>Cancel</button><button onClick={() => choose('discard')}>Discard</button><button className="primary" onClick={() => choose('save')}>Save</button></> : <><button onClick={() => choose('cancel')}>{question?.kind === 'cleanup' ? 'Keep open' : 'Cancel'}</button><button onClick={() => choose('confirm')}>{question?.kind === 'cleanup' ? 'Close anyway' : 'Reset exercise'}</button></>}</div></dialog>
+    <dialog ref={dialog} onCancel={event => { event.preventDefault(); choose('cancel') }}><h2>{question?.kind === 'save' ? t("Unsaved changes") : question?.kind === 'reset' ? t("Reset exercise") : t("Cleanup warning")}</h2><p>{question ? t(question.text) : null}</p><div className="actions">{question?.kind === 'save' ? <><button onClick={() => choose('cancel')}>{t("Cancel")}</button><button onClick={() => choose('discard')}>{t("Discard")}</button><button className="primary" onClick={() => choose('save')}>{t("Save")}</button></> : <><button onClick={() => choose('cancel')}>{question?.kind === 'cleanup' ? t("Keep open") : t("Cancel")}</button><button onClick={() => choose('confirm')}>{question?.kind === 'cleanup' ? t("Close anyway") : t("Reset exercise")}</button></>}</div></dialog>
   </main>
 }
 
-createRoot(document.getElementById('root')!).render(<App />)
+createRoot(document.getElementById('root')!).render(<I18nProvider><App /></I18nProvider>)

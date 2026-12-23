@@ -77,7 +77,7 @@ impl DesktopState {
     pub fn operate<T>(&self, operation: impl FnOnce(&Mutex<Desktop>) -> Result<T>) -> Result<T> {
         self.busy
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .map_err(|_| "Another operation is in progress. Please wait for it to finish")?;
+            .map_err(|_| "[codelearn:busy] Another operation is in progress. Please wait for it to finish")?;
         struct Reset<'a>(&'a AtomicBool);
         impl Drop for Reset<'_> {
             fn drop(&mut self) {
@@ -103,7 +103,10 @@ fn ensure_build(state: &Mutex<Desktop>) -> Result<()> {
     let mut desktop = lock(state)?;
     desktop.finish_compile(prepared, result);
     if desktop.current.is_none() {
-        return Err("Build failed. Review the build output before trying again".into());
+        return Err(
+            "[codelearn:build-fail] Build failed. Review the build output before trying again"
+                .into(),
+        );
     }
     Ok(())
 }
@@ -252,7 +255,9 @@ impl Desktop {
     pub fn open(&mut self, relative: String, discard: bool) -> Result<Document> {
         self.require_file(&relative)?;
         if self.editors.get(&relative).is_some_and(|e| e.dirty) && !discard {
-            return Err("Save or discard this file before reloading it".into());
+            return Err(
+                "[codelearn:reload-dirty] Save or discard this file before reloading it".into(),
+            );
         }
         let document = Document {
             content: self.workspace.read_authored(&relative)?,
@@ -275,7 +280,7 @@ impl Desktop {
             .get_mut(relative)
             .ok_or("This file is not open")?;
         if editor.document.relative_path != relative {
-            return Err("The open file has changed".into());
+            return Err("[codelearn:open-file-changed] The open file has changed".into());
         }
         editor.dirty = dirty;
         if dirty {
@@ -292,7 +297,7 @@ impl Desktop {
             .get_mut(relative)
             .ok_or("This file is not open")?;
         if editor.document.relative_path != relative {
-            return Err("The open file has changed".into());
+            return Err("[codelearn:open-file-changed] The open file has changed".into());
         }
         self.workspace
             .save_authored(relative, &content, &editor.document.content)?;
@@ -412,7 +417,7 @@ impl Desktop {
             .get(id)
             .ok_or("Scan or validate the tool again")?;
         if !candidate.validation.usable {
-            return Err("This tool did not pass validation".into());
+            return Err("[codelearn:tool-invalid] This tool did not pass validation".into());
         }
         let selection = SelectedTool {
             path: candidate.path.clone(),
@@ -446,7 +451,7 @@ impl Desktop {
             .as_ref()
             .ok_or("Select a validated GCC before compiling")?;
         if self.targets.primary.is_none() {
-            return Err("Choose a primary .c file to compile".into());
+            return Err("[codelearn:primary-source] Choose a primary .c file to compile".into());
         }
         let (files, includes) = self.resolve_targets(&self.targets)?;
         let (_, temp) = self.workspace.compile_roots()?;
@@ -769,7 +774,7 @@ fn push_unique(paths: &mut Vec<PathBuf>, path: PathBuf) -> Result<()> {
         if same_file::is_same_file(previous, &path)
             .map_err(|e| format!("Cannot compare selected files: {e}"))?
         {
-            return Err("The same file or directory cannot be selected twice".into());
+            return Err("[codelearn:duplicate-selection] The same file or directory cannot be selected twice".into());
         }
     }
     paths.push(path);
