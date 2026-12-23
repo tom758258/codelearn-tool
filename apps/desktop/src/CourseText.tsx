@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import Markdown from 'react-markdown'
+import type { Root, RootContent } from 'hast'
 import { invoke } from '@tauri-apps/api/core'
 
 type Location = { course: string; chapter: string; block: string }
@@ -24,8 +25,31 @@ function CourseImage({ location, reference, alt }: { location: Location; referen
   return source ? <img src={source} alt={alt} /> : <span className={error ? 'image-error' : 'hint'}>{error ? `${alt || 'Image'}: ${error}` : `Loading ${alt || 'image'}…`}</span>
 }
 
-export default function CourseText({ location, text }: { location: Location; text: string }) {
-  return <div className="course-text"><Markdown skipHtml components={{
+function headingText(node: RootContent): string {
+  if (node.type === 'text') return node.value
+  if (node.type === 'element') return node.children.map(headingText).join('')
+  return ''
+}
+
+// Use the Markdown renderer's existing HTML tree, not a second parser: fenced
+// examples and ordinary nested text cannot masquerade as section headings.
+function questionHeadings(section: string) {
+  return (tree: Root) => {
+    let inSection = false
+    for (const node of tree.children) {
+      if (node.type !== 'element') continue
+      if (node.tagName === 'h1' || node.tagName === 'h2') {
+        inSection = node.tagName === 'h2' && headingText(node) === section
+      } else if (inSection && node.tagName === 'h3' && /^(?:Q[1-4]|Challenge)｜\s*\S/u.test(headingText(node))) {
+        node.properties.className = ['question-heading']
+      }
+    }
+  }
+}
+
+export default function CourseText({ location, courseId, text }: { location: Location; courseId: string; text: string }) {
+  const section = courseId === 'c-foundations' && (location.block === 'practice' ? '題目' : location.block === 'review' ? '詳細解答（Detailed Solutions）' : null)
+  return <div className="course-text"><Markdown skipHtml rehypePlugins={section ? [[questionHeadings, section]] : []} components={{
     img: ({ src, alt }) => <CourseImage location={location} reference={typeof src === 'string' ? src : ''} alt={alt ?? ''} />,
     a: ({ children, href }) => <span className="reading-link" title={href}>{children}{href ? ` (${href})` : ''}</span>,
   }}>{text}</Markdown></div>
