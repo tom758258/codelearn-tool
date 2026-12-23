@@ -8,9 +8,9 @@ again; setup checks never choose a replacement automatically.
 A failed MSYS2 check leaves the active tool choices and candidate list unchanged.
 A completed check still invalidates tools that fail validation, following the
 existing rules. Different paths resolving to the same executable keep the active
-choice. Neither outcome overwrites saved tool paths; only **Use** saves a choice.
+choice. Neither outcome overwrites saved tool paths; only **Use GCC** or **Use GDB** saves a choice.
 
-On Windows, **Toolchain setup → Check MSYS2** checks `C:\msys64` by default. Use
+On Windows, **Toolchain setup (Windows) → Check MSYS2** checks `C:\msys64` by default. Use
 **Browse** or enter another absolute MSYS2 root directory. It does not scan drives.
 The check requires the UCRT64 directory, pacman executable, MSYS runtime, pacman
 configuration, and local package database within that root. Network/device roots,

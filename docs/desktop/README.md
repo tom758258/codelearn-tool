@@ -84,7 +84,7 @@ Tauri depends on Core through a local path. The root and Tauri each have their o
 | `toolchain_setup` | `assess_toolchain_setup`, alongside discovery/validation commands |
 | `run`, `debug` | `run_program`, `stop_run`, `debug_program`, `debug_action`, `stop_debug` |
 
-Permissions allow native file selection and window close confirmation for unsaved changes. The dialog plugin brings `tauri-plugin-fs` transitively; Desktop does not expose frontend filesystem permissions or use it for workspace operations. Monaco and its worker are bundled locally without a CDN. Its styles require inline styles in the content security policy; script sources remain restricted. Monaco is MIT-licensed; exact dependency versions are recorded in the Rust and npm lockfiles.
+The main-window capability allows native file selection, event listening and unlistening, window close and destroy operations, and setting the window theme. The application handles unsaved-change confirmation as part of its close flow. The dialog plugin brings `tauri-plugin-fs` transitively; Desktop does not expose frontend filesystem permissions or use it for workspace operations. Monaco and its worker are bundled locally without a CDN. Its styles require inline styles in the content security policy; script sources remain restricted. Monaco is MIT-licensed; exact dependency versions are recorded in the Rust and npm lockfiles.
 
 The filename transport uses `percent-encoding` for native filename bytes; settings and workspace operations use `serde`, `serde_json`, `tempfile`, and `same-file`. `pulldown-cmark` validates Markdown image references on import.
 
