@@ -8,8 +8,7 @@ use crate::workspace::{Library, Result, Workspace};
 
 include!(concat!(env!("OUT_DIR"), "/bundled_course_files.rs"));
 
-pub fn ensure_builtin_course(workspace: &Workspace) -> Result<Library> {
-    let library = workspace.library()?;
+pub fn builtin_identity() -> Result<(String, String)> {
     let manifest = BUNDLED_COURSE_FILES
         .iter()
         .find(|(path, _)| *path == "course.json")
@@ -22,6 +21,12 @@ pub fn ensure_builtin_course(workspace: &Workspace) -> Result<Library> {
     let version = course["version"]
         .as_str()
         .ok_or("Bundled course version is missing")?;
+    Ok((id.into(), version.into()))
+}
+
+pub fn ensure_builtin_course(workspace: &Workspace) -> Result<Library> {
+    let library = workspace.library()?;
+    let (id, version) = builtin_identity()?;
     if library
         .courses
         .iter()

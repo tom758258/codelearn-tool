@@ -38,6 +38,12 @@ Import a complete ordinary C folder from **Projects → Import project**. It nee
 
 透過 **Projects → Import project** 匯入完整的一般 C 資料夾，不需要 CodeLearn 專用描述檔。程式只編輯複製後的檔案，保留外部資料夾。若只有一個 `.c`，會選為主要來源；否則在 **Compile sources** 選擇主要與其他 C 檔案，也可選擇 Include 目錄。設定保存在工作區的 `Library/catalog.json`，位於專案來源之外，不會建立 `.codelearn-project.json`。不支援 Makefile 或 CMake 建置。
 
+## Removing workspace copies / 移除工作區副本
+
+Choose **Remove** beside an imported course or project. Confirming permanently deletes the course's original workspace copy and all student exercise copies (including saved changes), or the project's working copy and compile settings. The external source and other items/versions are unchanged. The current bundled ID/version is protected, while earlier versions can be removed. Removal is refused for a dirty target or while busy. A missing registered copy is explicitly identified before confirmation; a successful catalog update with incomplete cleanup reports retained locations. Re-importing the same version or project creates fresh copies. The staged operation is not a crash-recovery system.
+
+在匯入課程或專案旁選擇 **移除**。確認後會永久刪除課程原始教材副本、所有學生練習副本及已儲存的修改，或專案工作副本及編譯設定。外部來源及其他項目／版本不變。現行內建教材 ID 與版本受保護，舊版可移除。目標有未儲存修改或程式忙碌時禁止移除。已登記副本遺失時在確認前明確提示；清單已更新但清理不完整時回報殘留位置。重新匯入同版本教材或專案會建立全新副本。暫存改名流程不是當機復原系統。
+
 ## Bundled C course / 內建 C 課程
 
 The Windows standalone EXE and Linux AppImage contain **C 語言完整入門**, an offline Traditional Chinese beginner course with English technical terms and 17 chapters. Version 1.1 adds **68 core practice questions, 6 optional challenges, and 74 detailed solutions**. Each chapter follows Concepts → Guided Exercise → Practice → Review & Solutions; answer independently before checking solutions. There is no automatic grading or progress tracking. The original program block remains one per chapter. This arrangement is specific to the bundled course; imported courses do not need the same question counts or block order. On startup and after changing the workspace, the app makes this course available in that workspace if its course ID and version are not already present. Existing course versions, projects, and student edits are not replaced. Workspaces containing v1.0 retain that version and its independent student work when v1.1 is added. **Courses → Import course** continues to accept other complete course folders. Reading lessons does not require a compiler; Build/Run requires a separately installed, validated GCC, and Debug requires GDB. No toolchain is installed automatically.

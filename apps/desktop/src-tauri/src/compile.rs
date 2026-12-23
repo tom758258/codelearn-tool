@@ -1,7 +1,9 @@
 //! Desktop state and thin adapters to Core.
 use crate::debug::{BreakpointRequest, DebugControl, DebugOutput};
 use crate::run::{RunControl, RunOutput};
-use crate::workspace::{Preferences, Result, Settings, Unit, UnitKey, Workspace};
+use crate::workspace::{
+    Preferences, RemovalKind, RemovalResult, Result, Settings, Unit, UnitKey, Workspace,
+};
 use codelearn_tool_core::{
     build::{
         BuildArtifact, BuildFailure, BuildRequest, BuildResult, CleanupReport, ProcessFailure,
@@ -671,6 +673,46 @@ impl Desktop {
         Ok(unit)
     }
 
+    pub fn remove_learning(
+        &mut self,
+        kind: RemovalKind,
+        key: &str,
+        token: &str,
+        allow_missing: bool,
+    ) -> Result<RemovalResult> {
+        let current = self
+            .unit
+            .as_ref()
+            .is_some_and(|unit| unit.key.belongs_to(kind, key));
+        if current && self.allow_discard(false).is_err() {
+            return Err(
+                "[codelearn:remove-dirty] Save or discard changes to this item before removing it"
+                    .into(),
+            );
+        }
+        match self
+            .workspace
+            .remove_learning(kind, key, token, allow_missing)
+        {
+            Ok(result) => {
+                if current {
+                    self.activate(None, false)?;
+                }
+                Ok(result)
+            }
+            Err(error) => {
+                // Failed rollback can leave an input missing. Do not keep a
+                // compiled artifact executable if its input identity changed.
+                if current && error.starts_with("[codelearn:remove-rollback]") {
+                    self.invalidate();
+                } else {
+                    self.check_current();
+                }
+                Err(error)
+            }
+        }
+    }
+
     pub fn reset(&mut self, discard: bool) -> Result<Unit> {
         self.allow_discard(discard)?;
         let key = self
@@ -873,6 +915,170 @@ mod tests {
             )
             .unwrap();
         (directory, state)
+    }
+
+    fn removal_fixture() -> (tempfile::TempDir, DesktopState, String, Vec<String>) {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().canonicalize().unwrap();
+        let workspace = Workspace::load(
+            root.join("config/settings.json"),
+            root.join("workspace"),
+            root.join("temp"),
+        );
+        let source = root.join("source");
+        fs::create_dir(&source).unwrap();
+        fs::write(
+            source.join("main.c"),
+            "int main(void) { for (;;) {} }
+",
+        )
+        .unwrap();
+        let mut keys = Vec::new();
+        for _ in 0..3 {
+            let library = workspace.import_learning(source.clone(), false).unwrap();
+            let tokenized = serde_json::to_value(workspace.library_view(library).unwrap()).unwrap();
+            keys.push(
+                tokenized["projects"].as_array().unwrap().last().unwrap()["key"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned(),
+            );
+        }
+        let token = serde_json::to_value(
+            workspace
+                .library_view(workspace.library().unwrap())
+                .unwrap(),
+        )
+        .unwrap()["workspace_token"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let state = DesktopState::new(workspace);
+        (directory, state, token, keys)
+    }
+
+    #[test]
+    fn removal_desktop_protects_target_dirty_state_and_busy_but_preserves_other_work() {
+        let (_d, state, token, keys) = removal_fixture();
+        state
+            .operate(|mutex| {
+                let mut desktop = lock(mutex)?;
+                let unit = desktop
+                    .activate(
+                        Some(UnitKey::Project {
+                            project: keys[0].clone(),
+                        }),
+                        false,
+                    )?
+                    .unwrap();
+                let path = unit.files[0].relative_path.clone();
+                desktop.open(path.clone(), false)?;
+                desktop.set_dirty(&path, true)?;
+                assert!(
+                    desktop
+                        .remove_learning(RemovalKind::Project, &keys[0], &token, false)
+                        .is_err()
+                );
+                assert!(state.operate(|_| Ok(())).is_err());
+                desktop.remove_learning(RemovalKind::Project, &keys[1], &token, false)?;
+                assert_eq!(desktop.unit.as_ref().unwrap().key, unit.key);
+                assert!(desktop.editors[&path].dirty);
+                desktop.save(&path, "int main(void) { return 0; }".into())?;
+                desktop.remove_learning(RemovalKind::Project, &keys[0], &token, false)?;
+                assert!(desktop.unit.is_none() && desktop.editors.is_empty());
+                assert!(desktop.targets == Targets::default());
+                assert!(desktop.output.is_none());
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    #[test]
+    #[ignore = "Requires CODELEARN_TEST_GCC pointing to an existing GCC executable"]
+    fn removal_gcc_current_artifact_and_running_guard() {
+        let (_directory, state, token, keys) = removal_fixture();
+        let state = Arc::new(state);
+        state
+            .operate(|mutex| {
+                let mut desktop = lock(mutex)?;
+                let unit = desktop
+                    .activate(
+                        Some(UnitKey::Project {
+                            project: keys[0].clone(),
+                        }),
+                        false,
+                    )?
+                    .unwrap();
+                let path = unit.files[0].relative_path.clone();
+                let (_, temp) = desktop.workspace.compile_roots()?;
+                let gcc = PathBuf::from(
+                    std::env::var_os("CODELEARN_TEST_GCC").expect("Set CODELEARN_TEST_GCC"),
+                );
+                let validation =
+                    toolchain::validate(Tool::Gcc, &gcc, &temp, build::DEFAULT_COMPILE_TIMEOUT);
+                assert!(validation.usable, "{:?}", validation.error);
+                desktop.validated(ToolKind::Gcc, gcc, validation);
+                desktop.select_tool(0)?;
+                desktop.set_targets(Targets {
+                    primary: Some(path.clone()),
+                    ..Targets::default()
+                })?;
+                let prepared = desktop.prepare_compile()?;
+                let result = build::compile(&prepared.request);
+                desktop.finish_compile(prepared, result);
+                assert!(desktop.view().build_valid);
+                let artifact = desktop
+                    .current
+                    .as_ref()
+                    .unwrap()
+                    .artifact
+                    .directory()
+                    .to_owned();
+                desktop.remove_learning(RemovalKind::Project, &keys[1], &token, false)?;
+                assert!(desktop.view().build_valid && artifact.exists());
+                Ok(())
+            })
+            .unwrap();
+        let running = state.clone();
+        let handle = std::thread::spawn(move || running.run(String::new()));
+        for _ in 0..200 {
+            if state.run_control.status().active {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(state.run_control.status().active);
+        assert!(
+            state
+                .operate(|mutex| lock(mutex)?.remove_learning(
+                    RemovalKind::Project,
+                    &keys[2],
+                    &token,
+                    false
+                ))
+                .is_err()
+        );
+        assert!(state.run_control.stop());
+        let output = handle.join().unwrap().unwrap();
+        assert_eq!(output.outcome, Some("Stopped"));
+        state
+            .operate(|mutex| {
+                let mut desktop = lock(mutex)?;
+                desktop.remove_learning(RemovalKind::Project, &keys[2], &token, false)?;
+                assert!(desktop.view().build_valid);
+                let artifact = desktop
+                    .current
+                    .as_ref()
+                    .unwrap()
+                    .artifact
+                    .directory()
+                    .to_owned();
+                desktop.remove_learning(RemovalKind::Project, &keys[0], &token, false)?;
+                assert!(!artifact.exists());
+                assert!(!desktop.view().build_valid && desktop.unit.is_none());
+                Ok(())
+            })
+            .unwrap();
     }
 
     #[test]

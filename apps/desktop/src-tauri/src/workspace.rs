@@ -7,10 +7,14 @@ use std::{
     fs::{self, File, Metadata, OpenOptions},
     io::{self, Write},
     path::{Component, Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
 mod learning;
-pub use learning::{Course, Library, Unit, UnitKey};
+pub use learning::{Course, Library, LibraryView, RemovalKind, RemovalResult, Unit, UnitKey};
 
 pub type Result<T> = std::result::Result<T, String>;
 
@@ -35,6 +39,9 @@ struct SavedSettings {
 struct Roots {
     workspace: PathBuf,
     temp: PathBuf,
+    // Removal must not trust a different directory occupying a former data root.
+    identities: Arc<Vec<(PathBuf, same_file::Handle)>>,
+    token: String,
 }
 
 #[derive(Serialize)]
@@ -165,7 +172,35 @@ impl Workspace {
             safe_directory(&path)?;
             writable(&path)?;
         }
-        Ok(Roots { workspace, temp })
+        let identities = [
+            &workspace,
+            &workspace.join("Imported"),
+            &workspace.join("Authored"),
+            &workspace.join("Library"),
+        ]
+        .into_iter()
+        .map(|path| {
+            Ok((
+                path.clone(),
+                same_file::Handle::from_path(path).map_err(|e| e.to_string())?,
+            ))
+        })
+        .collect::<Result<Vec<_>>>()?;
+        static NEXT_WORKSPACE: AtomicU64 = AtomicU64::new(0);
+        let token = format!(
+            "{:x}-{:x}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_err(|e| e.to_string())?
+                .as_nanos(),
+            NEXT_WORKSPACE.fetch_add(1, Ordering::Relaxed)
+        );
+        Ok(Roots {
+            workspace,
+            temp,
+            identities: Arc::new(identities),
+            token,
+        })
     }
 
     pub fn apply(&mut self, preferences: Preferences) -> Result<Settings> {

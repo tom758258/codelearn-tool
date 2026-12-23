@@ -69,6 +69,40 @@ pub struct Library {
     pub projects: Vec<ProjectEntry>,
 }
 
+// Runtime-only information for the list and destructive confirmation. The
+// catalog continues to serialize exactly the existing Library fields.
+#[derive(Serialize)]
+pub struct LibraryView {
+    #[serde(flatten)]
+    library: Library,
+    workspace_token: String,
+    protected_courses: Vec<String>,
+    missing_copies: Vec<String>,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RemovalKind {
+    Course,
+    Project,
+}
+
+#[derive(Serialize)]
+pub struct RemovalResult {
+    pub library: LibraryView,
+    pub warnings: Vec<String>,
+}
+
+impl UnitKey {
+    pub fn belongs_to(&self, kind: RemovalKind, key: &str) -> bool {
+        match (self, kind) {
+            (Self::Course { course, .. }, RemovalKind::Course) => course == key,
+            (Self::Project { project }, RemovalKind::Project) => project == key,
+            _ => false,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum UnitKey {
@@ -331,6 +365,421 @@ fn load_course(root: &Path) -> Result<Course> {
         }
     }
     Ok(course)
+}
+
+// Identify every entry before mutating anything. Cleanup removes only
+// identified entries (not an unchecked recursive tree). An unknown entry
+// prevents deleting its parent directory and is reported as retained.
+struct RemovalEntry {
+    relative: PathBuf,
+    identity: same_file::Handle,
+    directory: bool,
+}
+struct RemovalTree {
+    original: PathBuf,
+    entries: Vec<RemovalEntry>,
+}
+struct StagedRemoval {
+    tree: RemovalTree,
+    holding: PathBuf,
+    identity: same_file::Handle,
+}
+
+fn item_key(key: &str) -> Result<()> {
+    identifier(key)?;
+    if !key.strip_prefix("item-").is_some_and(|suffix| {
+        !suffix.is_empty()
+            && suffix
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    }) {
+        return Err("[codelearn:remove-invalid] Invalid registered item key".into());
+    }
+    Ok(())
+}
+
+fn capture_tree(root: &Path) -> Result<Vec<RemovalEntry>> {
+    fn visit(root: &Path, relative: &Path, entries: &mut Vec<RemovalEntry>) -> Result<()> {
+        let path = checked_path(root, relative)?;
+        let metadata = safe_metadata(&path)?;
+        entries.push(RemovalEntry {
+            relative: relative.into(),
+            identity: same_file::Handle::from_path(&path).map_err(|e| e.to_string())?,
+            directory: metadata.is_dir(),
+        });
+        if metadata.is_dir() {
+            for entry in fs::read_dir(path).map_err(|e| e.to_string())? {
+                visit(
+                    root,
+                    &relative.join(entry.map_err(|e| e.to_string())?.file_name()),
+                    entries,
+                )?;
+            }
+        }
+        Ok(())
+    }
+    safe_directory(root)?;
+    let mut entries = Vec::new();
+    visit(root, Path::new(""), &mut entries)?;
+    entries.sort_by(|a, b| a.relative.cmp(&b.relative));
+    Ok(entries)
+}
+
+fn verify_tree(root: &Path, entries: &[RemovalEntry]) -> Result<()> {
+    let current = capture_tree(root)?;
+    if current.len() != entries.len()
+        || current.iter().zip(entries).any(|(a, b)| {
+            a.relative != b.relative || a.identity != b.identity || a.directory != b.directory
+        })
+    {
+        return Err(format!(
+            "Removal tree changed; retained at {}",
+            root.display()
+        ));
+    }
+    Ok(())
+}
+
+fn vacant(path: &Path) -> Result<()> {
+    match fs::symlink_metadata(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.to_string()),
+        Ok(_) => Err(format!(
+            "Destination already exists; retained data: {}",
+            path.display()
+        )),
+    }
+}
+
+impl StagedRemoval {
+    fn staged(&self) -> PathBuf {
+        self.holding.join("copy")
+    }
+
+    fn verify_holding(&self) -> Result<()> {
+        check_absolute_chain(&self.holding)?;
+        safe_directory(&self.holding)?;
+        if same_file::Handle::from_path(&self.holding).map_err(|e| e.to_string())? != self.identity
+        {
+            return Err(format!(
+                "Removal staging directory changed: {}",
+                self.holding.display()
+            ));
+        }
+        Ok(())
+    }
+
+    fn restore(&self, workspace: &Workspace) -> Result<()> {
+        workspace.check_removal_roots()?;
+        self.verify_holding()?;
+        verify_tree(&self.staged(), &self.tree.entries)?;
+        vacant(&self.tree.original)?;
+        // No existing destination is ever deliberately overwritten. These
+        // identity checks are not a lock against hostile external processes.
+        fs::rename(self.staged(), &self.tree.original).map_err(|e| e.to_string())?;
+        fs::remove_dir(&self.holding).map_err(|e| e.to_string())
+    }
+
+    fn cleanup(mut self, workspace: &Workspace) -> Result<()> {
+        workspace.check_removal_roots()?;
+        self.verify_holding()?;
+        let staged = self.staged();
+        verify_tree(&staged, &self.tree.entries)?;
+        while let Some(entry) = self.tree.entries.pop() {
+            workspace.check_removal_roots()?;
+            self.verify_holding()?;
+            let path = checked_path(&staged, &entry.relative)?;
+            if same_file::Handle::from_path(&path).map_err(|e| e.to_string())? != entry.identity {
+                return Err(format!("Entry changed; retained at {}", path.display()));
+            }
+            if entry.directory {
+                fs::remove_dir(&path)
+            } else {
+                fs::remove_file(&path)
+            }
+            .map_err(|e| format!("Cannot clean {}: {e}", path.display()))?;
+            // Windows can defer deletion until the last sharing handle closes.
+            // Release this entry before deleting its parent directory.
+            drop(entry);
+        }
+        self.verify_holding()?;
+        fs::remove_dir(&self.holding).map_err(|e| e.to_string())
+    }
+}
+
+impl Workspace {
+    fn check_removal_roots(&self) -> Result<()> {
+        let roots = self.active.as_ref().map_err(Clone::clone)?;
+        for (path, identity) in roots.identities.iter() {
+            check_absolute_chain(path)?;
+            if !safe_metadata(path)?.is_dir()
+                || &same_file::Handle::from_path(path).map_err(|e| e.to_string())? != identity
+            {
+                return Err("[codelearn:workspace-changed] Workspace directory identity changed; apply settings again".into());
+            }
+        }
+        self.area(Area::Library)?;
+        Ok(())
+    }
+
+    pub fn library_view(&self, library: Library) -> Result<LibraryView> {
+        let roots = self.active.as_ref().map_err(Clone::clone)?;
+        let (id, version) = crate::bundled_course::builtin_identity()?;
+        let protected_courses = library
+            .courses
+            .iter()
+            .filter(|c| c.id == id && c.version == version)
+            .map(|c| c.key.clone())
+            .collect();
+        let mut missing_copies = Vec::new();
+        for (area, key) in library
+            .courses
+            .iter()
+            .map(|c| (Area::Imported, &c.key))
+            .chain(library.projects.iter().map(|p| (Area::Authored, &p.key)))
+        {
+            if fs::symlink_metadata(self.area(area)?.join(key))
+                .is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+            {
+                missing_copies.push(key.clone());
+            }
+        }
+        Ok(LibraryView {
+            library,
+            workspace_token: roots.token.clone(),
+            protected_courses,
+            missing_copies,
+        })
+    }
+
+    pub fn remove_learning(
+        &self,
+        kind: RemovalKind,
+        key: &str,
+        token: &str,
+        allow_missing: bool,
+    ) -> Result<RemovalResult> {
+        self.remove_with_commit(kind, key, token, allow_missing, |library| {
+            self.save_library(library)
+        })
+    }
+
+    fn stage_removal(&self, tree: RemovalTree) -> Result<StagedRemoval> {
+        self.check_removal_roots()?;
+        verify_tree(&tree.original, &tree.entries)?;
+        let holding = tempfile::Builder::new()
+            .prefix(".codelearn-remove-")
+            .tempdir_in(tree.original.parent().ok_or("Invalid removal area")?)
+            .map_err(|e| e.to_string())?
+            .keep();
+        let identity = same_file::Handle::from_path(&holding).map_err(|e| {
+            format!(
+                "Cannot identify staging {}; retained: {e}",
+                holding.display()
+            )
+        })?;
+        let entry = StagedRemoval {
+            tree,
+            holding,
+            identity,
+        };
+        let result = (|| {
+            self.check_removal_roots()?;
+            entry.verify_holding()?;
+            verify_tree(&entry.tree.original, &entry.tree.entries)?;
+            vacant(&entry.staged())?;
+            fs::rename(&entry.tree.original, entry.staged())
+                .map_err(|e| format!("Cannot stage removal: {e}"))
+        })();
+        if let Err(mut error) = result {
+            if let Err(cleanup) = self
+                .check_removal_roots()
+                .and_then(|()| entry.verify_holding())
+                .and_then(|()| fs::remove_dir(&entry.holding).map_err(|e| e.to_string()))
+            {
+                error.push_str(&format!(
+                    "; staging retained at {}: {cleanup}",
+                    entry.holding.display()
+                ));
+            }
+            return Err(error);
+        }
+        Ok(entry)
+    }
+
+    fn remove_with_commit(
+        &self,
+        kind: RemovalKind,
+        key: &str,
+        token: &str,
+        allow_missing: bool,
+        commit: impl FnOnce(&Library) -> Result<()>,
+    ) -> Result<RemovalResult> {
+        self.remove_with_operations(kind, key, token, allow_missing, Self::stage_removal, commit)
+    }
+
+    fn remove_with_operations(
+        &self,
+        kind: RemovalKind,
+        key: &str,
+        token: &str,
+        allow_missing: bool,
+        mut stage: impl FnMut(&Self, RemovalTree) -> Result<StagedRemoval>,
+        commit: impl FnOnce(&Library) -> Result<()>,
+    ) -> Result<RemovalResult> {
+        self.check_removal_roots()?;
+        if self.active.as_ref().map_err(Clone::clone)?.token != token {
+            return Err(
+                "[codelearn:workspace-changed] The workspace selection changed; refresh the list"
+                    .into(),
+            );
+        }
+        item_key(key)?;
+        let catalog = checked_path(&self.area(Area::Library)?, Path::new("catalog.json"))?;
+        let catalog_identity = same_file::Handle::from_path(&catalog).map_err(|e| e.to_string())?;
+        let bytes = fs::read(&catalog).map_err(|e| e.to_string())?;
+        let mut library: Library = serde_json::from_slice(&bytes)
+            .map_err(|e| format!("Cannot read course/project list: {e}"))?;
+        let mut keys = HashSet::new();
+        let mut versions = HashSet::new();
+        for course in &library.courses {
+            identifier(&course.id)?;
+            if course.version.trim().is_empty() || course.title.trim().is_empty() {
+                return Err("[codelearn:remove-invalid] Invalid registered course metadata".into());
+            }
+            if !versions.insert((&course.id, &course.version)) {
+                return Err("[codelearn:remove-invalid] Ambiguous course registrations".into());
+            }
+        }
+        for registered in library
+            .courses
+            .iter()
+            .map(|c| &c.key)
+            .chain(library.projects.iter().map(|p| &p.key))
+        {
+            item_key(registered)?;
+            if !keys.insert(registered) {
+                return Err("[codelearn:remove-invalid] Duplicate or conflicting item keys".into());
+            }
+        }
+        let mut removed_course = None;
+        match kind {
+            RemovalKind::Course => {
+                let (id, version) = crate::bundled_course::builtin_identity()?;
+                let index = library
+                    .courses
+                    .iter()
+                    .position(|c| c.key == key)
+                    .ok_or("[codelearn:course-unavailable] Course is no longer available")?;
+                let entry = &library.courses[index];
+                if entry.id == id && entry.version == version {
+                    return Err(
+                        "[codelearn:remove-builtin] The current built-in course cannot be removed"
+                            .into(),
+                    );
+                }
+                removed_course = Some((entry.id.clone(), entry.version.clone()));
+                library.courses.remove(index);
+            }
+            RemovalKind::Project => {
+                let index = library
+                    .projects
+                    .iter()
+                    .position(|p| p.key == key)
+                    .ok_or("[codelearn:project-unavailable] Project is no longer available")?;
+                library.projects.remove(index);
+            }
+        }
+        let areas: &[(Area, bool)] = match kind {
+            RemovalKind::Course => &[(Area::Imported, true), (Area::Authored, false)],
+            RemovalKind::Project => &[(Area::Authored, true)],
+        };
+        let mut trees = Vec::new();
+        for (area, required) in areas {
+            let original = self.area(*area)?.join(key);
+            match fs::symlink_metadata(&original) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                    if *required && !allow_missing {
+                        return Err("[codelearn:remove-missing] A registered copy is missing. Check the refreshed list and confirm again".into());
+                    }
+                }
+                Err(e) => return Err(e.to_string()),
+                Ok(_) => {
+                    if *required && allow_missing {
+                        return Err("[codelearn:remove-invalid] A missing copy reappeared; check the refreshed list and confirm again".into());
+                    }
+                    let entries = capture_tree(&original)?;
+                    if matches!(area, Area::Imported)
+                        && let Some((id, version)) = &removed_course
+                    {
+                        let path = checked_path(&original, Path::new("course.json"))?;
+                        let manifest: Course =
+                            serde_json::from_slice(&fs::read(path).map_err(|e| e.to_string())?)
+                                .map_err(|e| e.to_string())?;
+                        if &manifest.id != id || &manifest.version != version {
+                            return Err(
+                                "[codelearn:remove-invalid] Registered course identity changed"
+                                    .into(),
+                            );
+                        }
+                        verify_tree(&original, &entries)?;
+                    }
+                    trees.push(RemovalTree { entries, original });
+                }
+            }
+        }
+        let next_view = self.library_view(library)?;
+        let mut staged: Vec<StagedRemoval> = Vec::new();
+        let result = (|| {
+            for tree in trees {
+                let entry = stage(self, tree)?;
+                staged.push(entry);
+                let last = staged.last().unwrap();
+                last.verify_holding()?;
+                verify_tree(&last.staged(), &last.tree.entries)?;
+            }
+            self.check_removal_roots()?;
+            for item in &staged {
+                item.verify_holding()?;
+                verify_tree(&item.staged(), &item.tree.entries)?;
+            }
+            check_absolute_chain(&catalog)?;
+            if same_file::Handle::from_path(&catalog).map_err(|e| e.to_string())?
+                != catalog_identity
+                || fs::read(&catalog).map_err(|e| e.to_string())? != bytes
+            {
+                return Err("Course/project list changed during removal".into());
+            }
+            commit(&next_view.library)
+        })();
+        if let Err(mut error) = result {
+            let mut rollback_failed = false;
+            for item in staged.iter().rev() {
+                if let Err(rollback) = item.restore(self) {
+                    rollback_failed = true;
+                    error.push_str(&format!(
+                        "; rollback failed, inspect {}: {rollback}",
+                        item.holding.display()
+                    ));
+                }
+            }
+            if rollback_failed {
+                error = format!("[codelearn:remove-rollback] {error}");
+            }
+            return Err(error);
+        }
+        let mut warnings = Vec::new();
+        for item in staged {
+            let location = item.holding.display().to_string();
+            if let Err(error) = item.cleanup(self) {
+                warnings.push(format!("{location}: {error}"));
+            }
+        }
+        Ok(RemovalResult {
+            library: next_view,
+            warnings,
+        })
+    }
 }
 
 impl Workspace {
@@ -710,6 +1159,803 @@ mod tests {
             .unwrap();
         copy_new(&example, &source).unwrap();
         (directory, workspace, source)
+    }
+
+    fn token(workspace: &Workspace) -> String {
+        workspace.active.as_ref().unwrap().token.clone()
+    }
+
+    #[test]
+    fn removal_course_projects_and_builtin_are_isolated_and_reimportable() {
+        let (_dir, workspace, source) = fixture();
+        fn snapshot_bytes(path: &Path) -> Vec<(PathBuf, Option<Vec<u8>>)> {
+            fn visit(root: &Path, path: &Path, rows: &mut Vec<(PathBuf, Option<Vec<u8>>)>) {
+                if path.is_dir() {
+                    rows.push((path.strip_prefix(root).unwrap().into(), None));
+                    for child in fs::read_dir(path).unwrap() {
+                        visit(root, &child.unwrap().path(), rows);
+                    }
+                } else {
+                    rows.push((
+                        path.strip_prefix(root).unwrap().into(),
+                        Some(fs::read(path).unwrap()),
+                    ));
+                }
+            }
+            let mut rows = Vec::new();
+            visit(path, path, &mut rows);
+            rows.sort_by(|a, b| a.0.cmp(&b.0));
+            rows
+        }
+        copy_new(
+            &source.join("chapters/basics"),
+            &source.join("chapters/advanced"),
+        )
+        .unwrap();
+        let mut expanded = load_course(&source).unwrap();
+        let mut second_chapter = expanded.chapters[0].clone();
+        second_chapter.id = "advanced".into();
+        for block in &mut second_chapter.blocks {
+            match block {
+                Block::Content { markdown, .. } => {
+                    *markdown = markdown.replace("chapters/basics/", "chapters/advanced/")
+                }
+                Block::Program { directory, .. } => {
+                    *directory = directory.replace("chapters/basics/", "chapters/advanced/")
+                }
+            }
+        }
+        expanded.chapters.push(second_chapter);
+        fs::write(
+            source.join("course.json"),
+            serde_json::to_vec(&expanded).unwrap(),
+        )
+        .unwrap();
+        let source_manifest = fs::read(source.join("course.json")).unwrap();
+        let first = workspace
+            .import_learning(source.clone(), true)
+            .unwrap()
+            .courses[0]
+            .key
+            .clone();
+        let authored = workspace.area(Area::Authored).unwrap();
+        let imported = workspace.area(Area::Imported).unwrap();
+        let first_unit = workspace
+            .unit(UnitKey::Course {
+                course: first.clone(),
+                chapter: "basics".into(),
+                block: "hello".into(),
+            })
+            .unwrap();
+        let file = first_unit.targets.primary.unwrap();
+        let original = workspace.read_authored(&file).unwrap();
+        workspace
+            .save_authored(&file, "// student work", &original)
+            .unwrap();
+        workspace
+            .unit(UnitKey::Course {
+                course: first.clone(),
+                chapter: "basics".into(),
+                block: "sum".into(),
+            })
+            .unwrap();
+        workspace
+            .unit(UnitKey::Course {
+                course: first.clone(),
+                chapter: "advanced".into(),
+                block: "hello".into(),
+            })
+            .unwrap();
+        let mut revised: Course = serde_json::from_slice(&source_manifest).unwrap();
+        revised.version = "other".into();
+        fs::write(
+            source.join("course.json"),
+            serde_json::to_vec(&revised).unwrap(),
+        )
+        .unwrap();
+        let second = workspace
+            .import_learning(source.clone(), true)
+            .unwrap()
+            .courses[1]
+            .key
+            .clone();
+        let project_source = source.join("chapters/basics/exercises/sum");
+        let first_project = workspace
+            .import_learning(project_source.clone(), false)
+            .unwrap()
+            .projects[0]
+            .key
+            .clone();
+        let second_project = workspace
+            .import_learning(project_source.clone(), false)
+            .unwrap()
+            .projects[1]
+            .key
+            .clone();
+        let project_file = format!("{first_project}/main%2Ec");
+        let before = workspace.read_authored(&project_file).unwrap();
+        workspace
+            .save_authored(&project_file, "// saved project", &before)
+            .unwrap();
+        workspace
+            .save_project_targets(
+                &UnitKey::Project {
+                    project: first_project.clone(),
+                },
+                &Targets {
+                    primary: Some(project_file.clone()),
+                    ..Targets::default()
+                },
+            )
+            .unwrap();
+        let (id, version) = crate::bundled_course::builtin_identity().unwrap();
+        revised.id = id;
+        revised.version = version;
+        fs::write(
+            source.join("course.json"),
+            serde_json::to_vec(&revised).unwrap(),
+        )
+        .unwrap();
+        let builtin = workspace
+            .import_learning(source.clone(), true)
+            .unwrap()
+            .courses[2]
+            .key
+            .clone();
+        assert!(
+            workspace
+                .library_view(workspace.library().unwrap())
+                .unwrap()
+                .protected_courses
+                .contains(&builtin)
+        );
+        assert!(
+            workspace
+                .remove_learning(RemovalKind::Course, &builtin, &token(&workspace), false)
+                .is_err()
+        );
+        revised.version = "old".into();
+        fs::write(
+            source.join("course.json"),
+            serde_json::to_vec(&revised).unwrap(),
+        )
+        .unwrap();
+        let old = workspace
+            .import_learning(source.clone(), true)
+            .unwrap()
+            .courses[3]
+            .key
+            .clone();
+        assert!(
+            workspace
+                .remove_learning(RemovalKind::Course, &old, &token(&workspace), false)
+                .unwrap()
+                .warnings
+                .is_empty()
+        );
+        let source_before = snapshot_bytes(&source);
+        let result = workspace
+            .remove_learning(RemovalKind::Course, &first, &token(&workspace), false)
+            .unwrap();
+        assert!(result.warnings.is_empty());
+        assert!(!imported.join(&first).exists());
+        assert!(!authored.join(&first).exists());
+        assert!(imported.join(&second).exists());
+        assert!(authored.join(&second_project).exists());
+        assert!(
+            workspace
+                .remove_learning(
+                    RemovalKind::Project,
+                    &first_project,
+                    &token(&workspace),
+                    false
+                )
+                .unwrap()
+                .warnings
+                .is_empty()
+        );
+        assert!(!authored.join(&first_project).exists());
+        assert!(
+            workspace
+                .library()
+                .unwrap()
+                .projects
+                .iter()
+                .all(|p| p.key != first_project)
+        );
+        assert_eq!(
+            fs::read_to_string(project_source.join("main.c")).unwrap(),
+            before
+        );
+        assert_eq!(snapshot_bytes(&source), source_before);
+        fs::write(source.join("course.json"), source_manifest).unwrap();
+        let mut new_course: Course =
+            serde_json::from_slice(&fs::read(source.join("course.json")).unwrap()).unwrap();
+        new_course.title.push_str(" revised");
+        fs::write(
+            source.join("course.json"),
+            serde_json::to_vec(&new_course).unwrap(),
+        )
+        .unwrap();
+        let new = workspace
+            .import_learning(source.clone(), true)
+            .unwrap()
+            .courses
+            .last()
+            .unwrap()
+            .key
+            .clone();
+        assert_ne!(new, first);
+        assert_eq!(workspace.course(&new).unwrap().title, new_course.title);
+        assert_eq!(
+            workspace
+                .read_authored(
+                    workspace
+                        .unit(UnitKey::Course {
+                            course: new,
+                            chapter: "basics".into(),
+                            block: "hello".into()
+                        })
+                        .unwrap()
+                        .targets
+                        .primary
+                        .as_deref()
+                        .unwrap()
+                )
+                .unwrap(),
+            original
+        );
+        let new = workspace
+            .import_learning(project_source, false)
+            .unwrap()
+            .projects
+            .last()
+            .unwrap()
+            .key
+            .clone();
+        assert_ne!(new, first_project);
+        assert_eq!(
+            workspace.read_authored(&format!("{new}/main%2Ec")).unwrap(),
+            before
+        );
+        let mut reloaded = Workspace::load(
+            workspace.config_file.clone(),
+            workspace.default_workspace.clone(),
+            workspace.default_temp.clone(),
+        );
+        let final_library = reloaded.library().unwrap();
+        assert!(!final_library.courses.iter().any(|c| c.key == first));
+        assert!(
+            !final_library
+                .projects
+                .iter()
+                .any(|p| p.key == first_project)
+        );
+        assert!(
+            reloaded
+                .remove_learning(RemovalKind::Project, &new, &token(&workspace), false)
+                .is_err()
+        );
+        let saved_token = token(&reloaded);
+        reloaded
+            .apply(Preferences {
+                workspace_root: Some(reloaded.default_workspace.with_file_name("other-workspace")),
+                temp_root: Some(reloaded.default_temp.with_file_name("other-temp")),
+            })
+            .unwrap();
+        assert!(reloaded.library().unwrap().projects.is_empty());
+        reloaded.apply(Preferences::default()).unwrap();
+        assert!(
+            reloaded
+                .library()
+                .unwrap()
+                .projects
+                .iter()
+                .any(|p| p.key == new)
+        );
+        assert!(
+            reloaded
+                .remove_learning(RemovalKind::Project, &new, &saved_token, false)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn removal_faults_rollback_and_retained_locations_do_not_touch_reimport() {
+        let (_dir, workspace, source) = fixture();
+        let key = workspace
+            .import_learning(source.clone(), true)
+            .unwrap()
+            .courses[0]
+            .key
+            .clone();
+        workspace
+            .unit(UnitKey::Course {
+                course: key.clone(),
+                chapter: "basics".into(),
+                block: "hello".into(),
+            })
+            .unwrap();
+        let imported = workspace.area(Area::Imported).unwrap();
+        let authored = workspace.area(Area::Authored).unwrap();
+        let catalog = workspace.area(Area::Library).unwrap().join("catalog.json");
+        let before = fs::read(&catalog).unwrap();
+        for fail_at in [0, 1] {
+            let mut count = 0;
+            let error = workspace
+                .remove_with_operations(
+                    RemovalKind::Course,
+                    &key,
+                    &token(&workspace),
+                    false,
+                    |workspace, tree| {
+                        let now = count;
+                        count += 1;
+                        if now == fail_at {
+                            return Err("synthetic rename error".into());
+                        }
+                        workspace.stage_removal(tree)
+                    },
+                    |_| panic!("catalog must not commit after staging failure"),
+                )
+                .err()
+                .unwrap();
+            assert!(error.contains("synthetic rename error"));
+            assert_eq!(fs::read(&catalog).unwrap(), before);
+            assert!(imported.join(&key).exists() && authored.join(&key).exists());
+        }
+        // Commit succeeds; first or second tree may be retained independently.
+        let mut revised: Course =
+            serde_json::from_slice(&fs::read(source.join("course.json")).unwrap()).unwrap();
+        revised.version = "partial".into();
+        fs::write(
+            source.join("course.json"),
+            serde_json::to_vec(&revised).unwrap(),
+        )
+        .unwrap();
+        let partial = workspace
+            .import_learning(source.clone(), true)
+            .unwrap()
+            .courses
+            .last()
+            .unwrap()
+            .key
+            .clone();
+        workspace
+            .unit(UnitKey::Course {
+                course: partial.clone(),
+                chapter: "basics".into(),
+                block: "hello".into(),
+            })
+            .unwrap();
+        let result = workspace
+            .remove_with_commit(
+                RemovalKind::Course,
+                &partial,
+                &token(&workspace),
+                false,
+                |library| {
+                    workspace.save_library(library)?;
+                    let stage = fs::read_dir(&authored)
+                        .unwrap()
+                        .map(|x| x.unwrap().path())
+                        .find(|p| {
+                            p.file_name()
+                                .unwrap()
+                                .to_string_lossy()
+                                .starts_with(".codelearn-remove-")
+                        })
+                        .unwrap();
+                    fs::write(stage.join("copy/retain.txt"), "preserve").unwrap();
+                    Ok(())
+                },
+            )
+            .unwrap();
+        assert_eq!(result.warnings.len(), 1);
+        assert!(!imported.join(&partial).exists());
+        assert!(
+            !workspace
+                .library()
+                .unwrap()
+                .courses
+                .iter()
+                .any(|c| c.key == partial)
+        );
+        // Remove the deliberately retained staging from this private fixture to
+        // keep subsequent synthetic controls independent (not product cleanup).
+        let stage = fs::read_dir(&authored)
+            .unwrap()
+            .map(|x| x.unwrap().path())
+            .find(|p| {
+                p.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .starts_with(".codelearn-remove-")
+            })
+            .unwrap();
+        assert_eq!(
+            fs::read_to_string(stage.join("copy/retain.txt")).unwrap(),
+            "preserve"
+        );
+        let fresh_course = workspace
+            .import_learning(source.clone(), true)
+            .unwrap()
+            .courses
+            .last()
+            .unwrap()
+            .key
+            .clone();
+        assert_ne!(fresh_course, partial);
+        assert!(imported.join(fresh_course).exists());
+        assert_eq!(
+            fs::read_to_string(stage.join("copy/retain.txt")).unwrap(),
+            "preserve"
+        );
+        fs::remove_dir_all(stage).unwrap();
+        let before = fs::read(&catalog).unwrap();
+        let error = workspace
+            .remove_with_commit(RemovalKind::Course, &key, &token(&workspace), false, |_| {
+                Err("synthetic catalog write error".into())
+            })
+            .err()
+            .unwrap();
+        assert!(error.contains("synthetic catalog write error"));
+        assert_eq!(fs::read(&catalog).unwrap(), before);
+        assert!(imported.join(&key).exists() && authored.join(&key).exists());
+        let error = workspace
+            .remove_with_commit(RemovalKind::Course, &key, &token(&workspace), false, |_| {
+                fs::create_dir(imported.join(&key)).unwrap();
+                fs::write(imported.join(&key).join("competitor.txt"), "preserve").unwrap();
+                Err("synthetic save error".into())
+            })
+            .err()
+            .unwrap();
+        assert!(
+            error.starts_with("[codelearn:remove-rollback]")
+                && error.contains("rollback failed")
+                && error.contains(".codelearn-remove-")
+        );
+        assert_eq!(
+            fs::read_to_string(imported.join(&key).join("competitor.txt")).unwrap(),
+            "preserve"
+        );
+        assert!(authored.join(&key).exists());
+        assert_eq!(fs::read(&catalog).unwrap(), before);
+        let other_source = source.join("chapters/basics/exercises/sum");
+        let project = workspace
+            .import_learning(other_source.clone(), false)
+            .unwrap()
+            .projects[0]
+            .key
+            .clone();
+        let result = workspace
+            .remove_with_commit(
+                RemovalKind::Project,
+                &project,
+                &token(&workspace),
+                false,
+                |library| {
+                    workspace.save_library(library)?;
+                    let stage = fs::read_dir(&authored)
+                        .unwrap()
+                        .map(|x| x.unwrap().path())
+                        .find(|p| {
+                            p.file_name()
+                                .unwrap()
+                                .to_string_lossy()
+                                .starts_with(".codelearn-remove-")
+                        })
+                        .unwrap();
+                    fs::write(stage.join("copy/new.txt"), "do not delete").unwrap();
+                    Ok(())
+                },
+            )
+            .unwrap();
+        assert_eq!(result.warnings.len(), 1);
+        assert!(
+            !workspace
+                .library()
+                .unwrap()
+                .projects
+                .iter()
+                .any(|p| p.key == project)
+        );
+        let fresh = workspace
+            .import_learning(other_source, false)
+            .unwrap()
+            .projects
+            .last()
+            .unwrap()
+            .key
+            .clone();
+        assert_ne!(fresh, project);
+        assert!(authored.join(&fresh).exists());
+        assert!(
+            fs::read_dir(&authored)
+                .unwrap()
+                .filter_map(|entry| entry.ok())
+                .any(|item| item.path().join("copy/new.txt").exists())
+        );
+    }
+
+    #[test]
+    fn removal_rejects_invalid_keys_catalog_and_replaced_roots() {
+        let (_dir, workspace, source) = fixture();
+        let key = workspace.import_learning(source, true).unwrap().courses[0]
+            .key
+            .clone();
+        let catalog = workspace.area(Area::Library).unwrap().join("catalog.json");
+        let original = fs::read(&catalog).unwrap();
+        for invalid in [
+            "",
+            "../x",
+            "/tmp/a",
+            "Authored",
+            "item-ABC",
+            "item-../a",
+            "item-ffff",
+        ] {
+            assert!(
+                workspace
+                    .remove_learning(RemovalKind::Course, invalid, &token(&workspace), false)
+                    .is_err()
+            );
+        }
+        assert!(
+            workspace
+                .remove_learning(RemovalKind::Project, &key, &token(&workspace), false)
+                .is_err()
+        );
+        assert!(
+            workspace
+                .remove_learning(RemovalKind::Course, &key, "stale", false)
+                .is_err()
+        );
+        fs::write(&catalog, "{").unwrap();
+        assert!(
+            workspace
+                .remove_learning(RemovalKind::Course, &key, &token(&workspace), false)
+                .is_err()
+        );
+        let mut duplicate: serde_json::Value = serde_json::from_slice(&original).unwrap();
+        duplicate["projects"] =
+            serde_json::json!([{"key":key,"title":"duplicate","targets":Targets::default()}]);
+        fs::write(&catalog, serde_json::to_vec(&duplicate).unwrap()).unwrap();
+        assert!(
+            workspace
+                .remove_learning(RemovalKind::Course, &key, &token(&workspace), false)
+                .is_err()
+        );
+        fs::write(&catalog, &original).unwrap();
+        let path = workspace.area(Area::Imported).unwrap();
+        let moved = path.with_file_name("MovedImported");
+        fs::rename(&path, &moved).unwrap();
+        fs::create_dir(&path).unwrap();
+        fs::create_dir(path.join(&key)).unwrap();
+        fs::write(path.join(&key).join("sentinel"), "keep").unwrap();
+        assert!(
+            workspace
+                .remove_learning(RemovalKind::Course, &key, &token(&workspace), false)
+                .is_err()
+        );
+        assert!(moved.join(&key).exists());
+        assert_eq!(
+            fs::read_to_string(path.join(&key).join("sentinel")).unwrap(),
+            "keep"
+        );
+        assert_eq!(fs::read(catalog).unwrap(), original);
+    }
+
+    #[test]
+    fn removal_missing_copy_requires_confirmation_and_optional_student_copy_is_valid() {
+        let (_dir, workspace, source) = fixture();
+        let key = workspace
+            .import_learning(source.clone(), true)
+            .unwrap()
+            .courses[0]
+            .key
+            .clone();
+        assert!(!workspace.area(Area::Authored).unwrap().join(&key).exists());
+        assert!(
+            workspace
+                .remove_learning(RemovalKind::Course, &key, &token(&workspace), false)
+                .unwrap()
+                .warnings
+                .is_empty()
+        );
+        let key = workspace.import_learning(source, true).unwrap().courses[0]
+            .key
+            .clone();
+        fs::rename(
+            workspace.area(Area::Imported).unwrap().join(&key),
+            workspace
+                .area(Area::Imported)
+                .unwrap()
+                .join("missing-fixture"),
+        )
+        .unwrap();
+        assert!(
+            workspace
+                .library_view(workspace.library().unwrap())
+                .unwrap()
+                .missing_copies
+                .contains(&key)
+        );
+        assert!(
+            workspace
+                .remove_learning(RemovalKind::Course, &key, &token(&workspace), false)
+                .is_err()
+        );
+        assert!(
+            workspace
+                .remove_learning(RemovalKind::Course, &key, &token(&workspace), true)
+                .unwrap()
+                .warnings
+                .is_empty()
+        );
+        assert!(
+            workspace
+                .area(Area::Imported)
+                .unwrap()
+                .join("missing-fixture")
+                .exists()
+        );
+        let source = workspace
+            .area(Area::Imported)
+            .unwrap()
+            .join("missing-fixture");
+        let project = workspace.import_learning(source, false).unwrap().projects[0]
+            .key
+            .clone();
+        let authored = workspace.area(Area::Authored).unwrap();
+        fs::rename(authored.join(&project), authored.join("missing-project")).unwrap();
+        assert!(
+            workspace
+                .remove_learning(RemovalKind::Project, &project, &token(&workspace), false)
+                .is_err()
+        );
+        fs::rename(authored.join("missing-project"), authored.join(&project)).unwrap();
+        assert!(
+            workspace
+                .remove_learning(RemovalKind::Project, &project, &token(&workspace), true)
+                .is_err()
+        );
+        fs::rename(authored.join(&project), authored.join("missing-project")).unwrap();
+        assert!(
+            workspace
+                .remove_learning(RemovalKind::Project, &project, &token(&workspace), true)
+                .unwrap()
+                .warnings
+                .is_empty()
+        );
+        assert!(authored.join("missing-project").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn removal_rejects_nested_links_special_files_and_changed_snapshots() {
+        use std::os::unix::fs::symlink;
+        let (_dir, workspace, source) = fixture();
+        let project = workspace
+            .import_learning(source.clone(), false)
+            .unwrap()
+            .projects[0]
+            .key
+            .clone();
+        let path = workspace.area(Area::Authored).unwrap().join(&project);
+        symlink(&source, path.join("linked")).unwrap();
+        assert!(
+            workspace
+                .remove_learning(RemovalKind::Project, &project, &token(&workspace), false)
+                .is_err()
+        );
+        assert!(source.join("course.json").exists());
+        fs::remove_file(path.join("linked")).unwrap();
+        let status = std::process::Command::new("mkfifo")
+            .arg(path.join("pipe"))
+            .status()
+            .unwrap();
+        assert!(status.success());
+        assert!(
+            workspace
+                .remove_learning(RemovalKind::Project, &project, &token(&workspace), false)
+                .is_err()
+        );
+        fs::remove_file(path.join("pipe")).unwrap();
+        // A non-privileged process cannot stage a removal in a readonly area.
+        use std::os::unix::fs::PermissionsExt;
+        let area = path.parent().unwrap();
+        let perms = fs::metadata(area).unwrap().permissions();
+        fs::set_permissions(area, fs::Permissions::from_mode(0o555)).unwrap();
+        let writable = match tempfile::NamedTempFile::new_in(area) {
+            Ok(file) => {
+                drop(file);
+                true
+            }
+            Err(_) => false,
+        };
+        if !writable {
+            assert!(
+                workspace
+                    .remove_learning(RemovalKind::Project, &project, &token(&workspace), false)
+                    .is_err()
+            );
+            assert!(path.exists());
+        }
+        fs::set_permissions(area, perms).unwrap();
+        let snapshot = capture_tree(&path).unwrap();
+        fs::rename(&path, path.with_file_name("old-copy")).unwrap();
+        fs::create_dir(&path).unwrap();
+        fs::write(path.join("sentinel"), "keep").unwrap();
+        assert!(verify_tree(&path, &snapshot).is_err());
+        assert_eq!(fs::read_to_string(path.join("sentinel")).unwrap(), "keep");
+        fs::remove_file(path.join("sentinel")).unwrap();
+        fs::remove_dir(&path).unwrap();
+        fs::rename(path.with_file_name("old-copy"), &path).unwrap();
+        let error = workspace
+            .remove_with_operations(
+                RemovalKind::Project,
+                &project,
+                &token(&workspace),
+                false,
+                |workspace, tree| {
+                    fs::rename(
+                        &tree.original,
+                        tree.original.with_file_name("replaced-copy"),
+                    )
+                    .unwrap();
+                    fs::create_dir(&tree.original).unwrap();
+                    fs::write(tree.original.join("foreign"), "keep").unwrap();
+                    workspace.stage_removal(tree)
+                },
+                |_| panic!("identity mismatch must not commit"),
+            )
+            .err()
+            .unwrap();
+        assert!(error.contains("changed"));
+        assert_eq!(fs::read_to_string(path.join("foreign")).unwrap(), "keep");
+        assert!(path.with_file_name("replaced-copy").exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn removal_rejects_junctions_at_target_and_inside_target() {
+        let (_dir, workspace, source) = fixture();
+        let project = workspace
+            .import_learning(source.clone(), false)
+            .unwrap()
+            .projects[0]
+            .key
+            .clone();
+        let path = workspace.area(Area::Authored).unwrap().join(&project);
+        let junction = path.join("junction");
+        let link = |destination: &Path| {
+            assert!(
+                std::process::Command::new("cmd")
+                    .args(["/C", "mklink", "/J"])
+                    .arg(destination)
+                    .arg(&source)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+        };
+        link(&junction);
+        assert!(
+            workspace
+                .remove_learning(RemovalKind::Project, &project, &token(&workspace), false)
+                .is_err()
+        );
+        fs::remove_dir(junction).unwrap();
+        fs::rename(&path, path.with_file_name("saved-copy")).unwrap();
+        link(&path);
+        assert!(
+            workspace
+                .remove_learning(RemovalKind::Project, &project, &token(&workspace), false)
+                .is_err()
+        );
+        assert!(source.join("course.json").exists());
+        fs::remove_dir(path).unwrap();
     }
 
     #[test]
