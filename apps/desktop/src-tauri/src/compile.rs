@@ -243,6 +243,13 @@ impl Desktop {
         }
     }
 
+    /// Release the compiled executable before asking about unresolved cleanup,
+    /// without discarding the current work or the last compilation output.
+    pub fn prepare_close(&mut self) -> View {
+        self.invalidate();
+        self.view()
+    }
+
     fn allow_discard(&self, discard: bool) -> Result<()> {
         if !discard && self.editors.values().any(|e| e.dirty) {
             return Err(
@@ -973,6 +980,117 @@ mod tests {
                 .operate(|state| Ok(lock(state)?.workspace.settings()))
                 .is_ok()
         );
+    }
+
+    #[test]
+    fn prepare_close_preserves_open_documents_and_targets() {
+        let (_directory, state) = fixture();
+        state
+            .operate(|state| {
+                let mut desktop = lock(state)?;
+                let targets = Targets {
+                    primary: Some("project/main%2Ec".into()),
+                    additional: vec!["project/math%2Ec".into()],
+                    includes: vec!["project/include".into()],
+                };
+                desktop.set_targets(targets.clone())?;
+                desktop.open("project/main%2Ec".into(), false)?;
+                desktop.open("project/math%2Ec".into(), false)?;
+                desktop.set_dirty("project/math%2Ec", true)?;
+                let key = desktop.unit.as_ref().unwrap().key.clone();
+                for _ in 0..2 {
+                    let view = desktop.prepare_close();
+                    assert!(!view.build_valid);
+                    assert!(view.cleanup_errors.is_empty());
+                    assert!(view.targets == targets);
+                    assert!(desktop.unit.as_ref().unwrap().key == key);
+                    assert_eq!(desktop.editors.len(), 2);
+                    assert!(!desktop.editors["project/main%2Ec"].dirty);
+                    assert!(desktop.editors["project/math%2Ec"].dirty);
+                    assert!(desktop.allow_discard(false).is_err());
+                }
+                desktop.save("project/math%2Ec", "int value = 1;".into())?;
+                assert!(!desktop.editors["project/math%2Ec"].dirty);
+                assert!(desktop.activate(None, false)?.is_none());
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    #[test]
+    #[ignore = "Requires CODELEARN_TEST_GCC pointing to an existing GCC executable"]
+    fn prepare_close_releases_artifacts_and_reports_late_cleanup_failure() {
+        let gcc =
+            PathBuf::from(std::env::var_os("CODELEARN_TEST_GCC").expect("Set CODELEARN_TEST_GCC"));
+        let (_directory, state) = fixture();
+        state
+            .operate(|state| {
+                let mut desktop = lock(state)?;
+                let (root, temp) = desktop.workspace.compile_roots()?;
+                fs::write(
+                    root.join("project/main.c"),
+                    "int main(void) { return 0; }\n",
+                )
+                .unwrap();
+                let validation =
+                    toolchain::validate(Tool::Gcc, &gcc, &temp, build::DEFAULT_COMPILE_TIMEOUT);
+                assert!(validation.usable, "{:?}", validation.error);
+                desktop.validated(ToolKind::Gcc, gcc, validation);
+                desktop.select_tool(0)?;
+                desktop.set_targets(Targets {
+                    primary: Some("project/main%2Ec".into()),
+                    ..Targets::default()
+                })?;
+                desktop.open("project/main%2Ec".into(), false)?;
+                let compile = |desktop: &mut Desktop| -> Result<PathBuf> {
+                    let prepared = desktop.prepare_compile()?;
+                    let result = build::compile(&prepared.request);
+                    desktop.finish_compile(prepared, result);
+                    assert!(desktop.view().build_valid);
+                    Ok(desktop
+                        .current
+                        .as_ref()
+                        .unwrap()
+                        .artifact
+                        .directory()
+                        .to_owned())
+                };
+                let first = compile(&mut desktop)?;
+                let view = desktop.prepare_close();
+                assert!(!view.build_valid && view.cleanup_errors.is_empty());
+                assert!(view.output.unwrap().success && !first.exists());
+                assert!(desktop.prepare_close().cleanup_errors.is_empty());
+                // A cancelled close does not restore the old artifact. The
+                // normal Run/Debug preparation rebuilds from saved sources.
+                drop(desktop);
+                ensure_build(state)?;
+                let mut desktop = lock(state)?;
+                let second = desktop
+                    .current
+                    .as_ref()
+                    .unwrap()
+                    .artifact
+                    .directory()
+                    .to_owned();
+                assert!(desktop.view().build_valid && second.exists());
+                // Replace the temporary directory with a plain file so the
+                // final directory removal fails only when the artifact drops.
+                let moved = second.with_extension("moved");
+                fs::rename(&second, &moved).unwrap();
+                fs::write(&second, "synthetic cleanup obstruction").unwrap();
+                let view = desktop.prepare_close();
+                assert!(!view.build_valid);
+                assert!(!view.cleanup_errors.is_empty());
+                assert!(view.output.unwrap().success);
+                assert_eq!(desktop.prepare_close().cleanup_errors, view.cleanup_errors);
+                assert!(desktop.unit.is_some());
+                assert_eq!(desktop.editors.len(), 1);
+                assert!(!desktop.editors["project/main%2Ec"].dirty);
+                fs::remove_file(second).unwrap();
+                fs::remove_dir_all(moved).unwrap();
+                Ok(())
+            })
+            .unwrap();
     }
 
     #[test]
