@@ -1,5 +1,5 @@
 import { I18nProvider, useI18n } from './i18n/I18nProvider'
-import { messageText, type DisplayMessage, type MessageKey } from './i18n'
+import { messageDetails, messageText, type DisplayMessage, type MessageKey } from './i18n'
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { invoke, errorMessage } from './i18n/errors'
@@ -15,13 +15,14 @@ import './styles.css'
 type Choice = 'save' | 'discard' | 'cancel' | 'confirm'
 type Question = { kind: 'save' | 'cleanup' | 'reset'; text: MessageKey }
 type Session = { id: string; kind: 'run' | 'debug'; done: Promise<void>; stopTask: Promise<void> | null; submitted: boolean; settled: boolean; stopRequested: boolean }
+type CleanupWarning = { text: string; key?: MessageKey; directory?: string | null }
 type Reply<T> = { Ok: T } | { Err: string }
 const pause = (ms: number) => new Promise<void>(resolve => window.setTimeout(resolve, ms))
 const emptyCompile = (): CompileState => ({ targets: { primary: null, additional: [], includes: [] }, candidates: [], gcc: null, gdb: null, build_valid: false, output: null, cleanup_errors: [], tool_errors: [] })
 const dirty = (doc: OpenDocument) => doc.value !== doc.content
 
 function App() {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const [page, setPage] = useState<'Courses' | 'Projects' | 'Settings'>('Courses')
   const [settings, setSettings] = useState<Settings | null>(null)
   const [library, setLibrary] = useState<Library>({ courses: [], projects: [] })
@@ -43,23 +44,25 @@ function App() {
   const [stopping, setStopping] = useState(false)
   const [debugBusy, setDebugBusy] = useState(false)
   const [breakpoints, setBreakpoints] = useState<Breakpoint[]>([])
-  const [cleanupWarnings, setCleanupWarnings] = useState<string[]>([])
+  const [cleanupWarnings, setCleanupWarnings] = useState<CleanupWarning[]>([])
   const docs = useRef<Record<string, OpenDocument>>({})
   const operating = useRef(true)
   const updates = useRef<Promise<void>>(Promise.resolve())
   const activeSession = useRef<Session | null>(null)
   const closePending = useRef(false)
   const allowClose = useRef(false)
-  const pendingCleanup = useRef<string[]>([])
+  const pendingCleanup = useRef<CleanupWarning[]>([])
   const dialog = useRef<HTMLDialogElement>(null)
   const answer = useRef<((choice: Choice) => void) | null>(null)
   const closeAction = useRef<() => void>(() => {})
   const locked = busy || closing
   const ready = settings !== null && settings.error === null
+  const settingsError = settings?.error ? errorMessage(settings.error, 'Cannot load workspace settings.') : null
 
   function changeDocs(value: Record<string, OpenDocument>) { docs.current = value; setDocuments(value) }
-  function rememberCleanup(errors: string[]) {
-    pendingCleanup.current = [...new Set([...pendingCleanup.current, ...errors])]
+  function rememberCleanup(errors: string[], directory?: string | null, key?: MessageKey) {
+    const combined = [...pendingCleanup.current, ...errors.map(text => ({ text, directory, key }))]
+    pendingCleanup.current = [...new Map(combined.map(warning => [JSON.stringify(warning), warning])).values()]
     setCleanupWarnings(pendingCleanup.current)
   }
   async function refreshCompile() {
@@ -205,7 +208,7 @@ function App() {
       catch (error) { setError({ key: "Cannot confirm program completion. Stop remains available.", details: String(error) }); await pause(250); continue }
       if (status.active) { await pause(100); continue }
       if (status.output) return status.output
-      if (!status.error) rememberCleanup(['The run result could not be recovered. Process cleanup could not be confirmed.'])
+      if (!status.error) rememberCleanup(['The run result could not be recovered. Process cleanup could not be confirmed.'], null, 'The run result could not be recovered. Process cleanup could not be confirmed.')
       throw new Error(status.error ?? String(cause))
     }
   }
@@ -215,7 +218,7 @@ function App() {
       try { status = await invoke<DebugStatus>('get_debug_state') }
       catch (error) { setError({ key: "Cannot confirm debugger completion. Stop remains available.", details: String(error) }); await pause(250); continue }
       if (status.id !== id) {
-        rememberCleanup(['The debugger result could not be recovered. Cleanup could not be confirmed.'])
+        rememberCleanup(['The debugger result could not be recovered. Cleanup could not be confirmed.'], null, 'The debugger result could not be recovered. Cleanup could not be confirmed.')
         throw new Error(String(cause))
       }
       setDebugView(status)
@@ -254,7 +257,7 @@ function App() {
           if ('Err' in reply) throw new Error(reply.Err)
           const output = reply.Ok
           setRunOutput(output)
-          rememberCleanup(output.cleanup_errors.map(error => output.working_directory ? `${error}\nTemporary directory: ${output.working_directory}` : error))
+          rememberCleanup(output.cleanup_errors, output.working_directory)
         } else {
           const polling = pollDebug(session)
           try {
@@ -355,10 +358,10 @@ function App() {
     <header><img className="mark" src={codelearnIcon} alt="" /><div><h1>CodeLearn Tool</h1><p>{t("Read, write, and explore C.")}</p></div></header>
     <nav className="main-nav" aria-label={t("Main navigation")}>{(['Courses', 'Projects', 'Settings'] as const).map(item => <button key={item} aria-current={page === item ? 'page' : undefined} disabled={locked} onClick={() => switchPage(item)}>{t(item)}</button>)}</nav>
     <div role="status" className="activity">{activity ? messageText(activity, t) : message ? t(message) : null}</div>
-    {error && <div role="alert" className="error">{messageText(error, t)} {typeof error !== 'string' && error.details && <details><summary>{t('Technical details')}</summary><pre>{error.details}</pre></details>}</div>}
-    {settings?.error && <div role="alert" className="error">{t('Open Settings to choose an available workspace.')} {messageText(errorMessage(settings.error), t)} <details><summary>{t('Technical details')}</summary><pre>{settings.error}</pre></details></div>}
-    {compilation.tool_errors.length > 0 && <div role="alert" className="error">{compilation.tool_errors.map((error, i) => <details key={i}><summary>{messageText(errorMessage(error, 'Tool validation failed.'), t)}</summary><pre>{error}</pre></details>)}<p>{t("Review the selected tools in Settings.")}</p></div>}
-    {cleanupWarnings.length > 0 && <section className="error" role="alert"><h3>{t("Cleanup needs attention")}</h3>{cleanupWarnings.map((warning, i) => <pre key={i}>{warning}</pre>)}</section>}
+    {error && <div role="alert" className="error">{messageText(error, t)} {typeof error !== 'string' && error.details && <details open={locale === 'en'}><summary>{t('Technical details')}</summary><pre>{error.details}</pre></details>}</div>}
+    {settingsError && <div role="alert" className="error">{t('Open Settings to choose an available workspace.')} {messageText(settingsError, t)} {messageDetails(settingsError) && <details open={locale === 'en'}><summary>{t('Technical details')}</summary><pre>{messageDetails(settingsError)}</pre></details>}</div>}
+    {compilation.tool_errors.length > 0 && <div role="alert" className="error">{compilation.tool_errors.map((error, i) => { const notice = errorMessage(error, 'Tool validation failed.'); return <div key={i}><p>{messageText(notice, t)}</p>{messageDetails(notice) && <details open={locale === 'en'}><summary>{t('Technical details')}</summary><pre>{messageDetails(notice)}</pre></details>}</div> })}<p>{t("Review the selected tools in Settings.")}</p></div>}
+    {cleanupWarnings.length > 0 && <section className="error" role="alert"><h3>{t("Cleanup needs attention")}</h3>{cleanupWarnings.map((warning, i) => <div key={i}>{warning.key ? <p>{t(warning.key)}</p> : <><p>{t('Process cleanup failed.')}</p><pre>{warning.text}</pre></>}{warning.directory && <p>{t('Temporary directory: {path}', { path: warning.directory })}</p>}</div>)}</section>}
     {page === 'Courses' && <div className="learning-layout"><aside className="library"><h2>{t("Courses")}</h2><button disabled={locked || !ready} onClick={() => importFolder(true)}>{t("Import course")}</button><ul>{library.courses.map(item => <li key={item.key}><button disabled={locked} aria-pressed={course?.key === item.key} onClick={() => openCourse(item.key)}>{item.title}<small>{t('Version')} {item.version}</small></button></li>)}</ul>{!library.courses.length && <p className="hint">{t("Import a complete course folder to start reading.")}</p>}{course && <><h3>{t("Chapters")}</h3><ol>{course.data.chapters.map(chapter => <li key={chapter.id}><button disabled={locked} aria-pressed={course.chapter === chapter.id} onClick={() => void perform(async () => { if (await leaveUnit('Save changes before changing chapters?')) await showChapter(course.key, course.data, chapter.id) })}>{chapter.title}</button></li>)}</ol></>}</aside><article className="notebook">{course ? <><h2>{course.data.title}</h2><p className="hint">{t('Version')} {course.data.version}</p>{course.data.chapters.find(chapter => chapter.id === course.chapter)?.blocks.map(block => <div key={block.id} className="notebook-block">{block.kind === 'content' ? <CourseText location={{ course: course.key, chapter: course.chapter, block: block.id }} courseId={course.data.id} text={course.text[block.id] ?? ''} /> : unit?.key.kind === 'course' && unit.key.course === course.key && unit.key.chapter === course.chapter && unit.key.block === block.id ? editorPanel() : <section className="exercise-card"><h3>{block.title}</h3><p>{block.files.join(' · ')}</p><button disabled={locked} onClick={() => void perform(() => activate({ kind: 'course', course: course.key, chapter: course.chapter, block: block.id }))}>{t("Open exercise")}</button></section>}</div>)}</> : <section className="welcome"><h2>{t("Learn one step at a time")}</h2><p>{t("Choose a course to read its lessons and try the exercises. Your saved work stays separate from the original course.")}</p></section>}</article></div>}
     {page === 'Projects' && <div className="learning-layout"><aside className="library"><h2>{t("Projects")}</h2><button disabled={locked || !ready} onClick={() => importFolder(false)}>{t("Import project")}</button><ul>{library.projects.map(project => <li key={project.key}><button disabled={locked} aria-pressed={unit?.key.kind === 'project' && unit.key.project === project.key} onClick={() => void perform(() => activate({ kind: 'project', project: project.key }))}>{project.title}</button></li>)}</ul><p className="hint">{t("Import a complete C project folder. Compile sources are remembered for each project.")}</p></aside><article>{unit?.key.kind === 'project' ? editorPanel() : <section className="welcome"><h2>{t("Work on a C project")}</h2><p>{t("Choose a project to edit, build, run, and debug your working copy.")}</p></section>}</article></div>}
     {page === 'Settings' && !settings && <div className="settings-page"><AppearanceSettings /></div>}

@@ -394,7 +394,7 @@ impl Workspace {
                 .any(|p| p.id == c.id && p.version == c.version)
         {
             return Err(
-                "This course version is already imported. Existing exercises were preserved".into(),
+                "[codelearn:course-duplicate] This course version is already imported. Existing exercises were preserved".into(),
             );
         }
         let key = format!(
@@ -412,7 +412,10 @@ impl Workspace {
             })?
             .join(&key);
         if contains_path(&source, &destination)? {
-            return Err("The selected folder contains the workspace destination".into());
+            return Err(
+                "[codelearn:import-overlap] The selected folder contains the workspace destination"
+                    .into(),
+            );
         }
         copy_new(&source, &destination)?;
         let register = (|| {
@@ -724,7 +727,9 @@ mod tests {
                 Block::Program { .. }
             ]
         ));
-        assert!(workspace.import_learning(source.clone(), true).is_err());
+        assert!(
+            matches!(workspace.import_learning(source.clone(), true), Err(error) if error.starts_with("[codelearn:course-duplicate]"))
+        );
         let mut next = course.clone();
         next.version = "1.1".into();
         fs::write(

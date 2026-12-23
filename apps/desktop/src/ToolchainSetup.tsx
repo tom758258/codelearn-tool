@@ -21,7 +21,7 @@ type Props = {
 }
 
 export default function ToolchainSetup({ locked, ready, perform }: Props) {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const [root, setRoot] = useState('')
   const [assessment, setAssessment] = useState<Assessment | null>(null)
   const [tools, setTools] = useState<Tool[]>([])
@@ -60,11 +60,11 @@ export default function ToolchainSetup({ locked, ready, perform }: Props) {
         <button onClick={() => check(tools)}>{t("Refresh package preview")}</button>
       </>}
     </fieldset>
-    {error && <div role="alert" className="tool-error"><p>{t("MSYS2 could not be checked. Review the directory and official setup instructions, then retry.")}</p><details><summary>{t("Technical details")}</summary><pre>{error}</pre></details></div>}
+    {error && <div role="alert" className="tool-error"><p>{t("MSYS2 could not be checked. Review the directory and official setup instructions, then retry.")}</p><details open={locale === 'en'}><summary>{t("Technical details")}</summary><pre>{error}</pre></details></div>}
     {assessment && <>
       <p className="tool-error" role="status">{t('Automatic installation is unavailable because the package preview cannot guarantee that existing packages will remain unchanged. Follow the official MSYS2 instructions, then check again. This app does not install or modify packages.')}</p>
       {previewCurrent ? <>
-        {assessment.preview_error && <div role="alert" className="tool-error"><p>{t("Preview unavailable. Resolve the problem in MSYS2, then retry the check.")}</p><details><summary>{t("Technical details")}</summary><pre>{assessment.preview_error}</pre></details></div>}
+        {assessment.preview_error && <div role="alert" className="tool-error"><p>{t("Preview unavailable. Resolve the problem in MSYS2, then retry the check.")}</p><details open={locale === 'en'}><summary>{t("Technical details")}</summary><pre>{assessment.preview_error}</pre></details></div>}
         {!assessment.preview_error && <>
           <p className="hint">{t("Advisory package preview only. It does not include a reliable list of removals or replacements and cannot authorize installation.")}</p>
           {assessment.preview.length ? <table><caption>{t("Requested tools and resolved dependencies")}</caption><thead><tr><th>{t("Repository / package")}</th><th>{t("Version")}</th><th>{t("Assessment")}</th></tr></thead><tbody>{assessment.preview.map(pkg => <tr key={pkg.name}><td>{pkg.repository} / {pkg.name}</td><td>{pkg.version}</td><td>{pkg.installed_version ? t('Existing package ({version}) — changes prohibited', { version: pkg.installed_version }) : t("New package — would require confirmation")}</td></tr>)}</tbody></table> : <p>{t("No package additions were listed.")}</p>}

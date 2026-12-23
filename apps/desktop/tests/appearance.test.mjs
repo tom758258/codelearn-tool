@@ -57,3 +57,34 @@ test('English and Traditional Chinese have matching keys and parameters', () => 
     assert.deepEqual(parameters(zhTW[key]), parameters(en[key]), key)
   }
 })
+
+// Node's TypeScript stripping does not resolve Vite's extensionless imports.
+// Resolve only our local translation module imports for these focused tests.
+test('translation and error identities reject inherited keys and malformed parameters', async () => {
+  const { registerHooks } = await import('node:module')
+  const hook = registerHooks({ resolve(specifier, context, nextResolve) {
+    if (context.parentURL?.includes('/src/i18n/') && /^\.\/[^.]+$/.test(specifier)) {
+      return nextResolve(specifier + '.ts', context)
+    }
+    return nextResolve(specifier, context)
+  } })
+  try {
+    const { translate } = await import('../src/i18n/index.ts')
+    const { errorMessage } = await import('../src/i18n/errors.ts')
+    for (const key of ['constructor', 'toString', '__proto__', 'unknown']) {
+      assert.equal(translate('zh-TW', key), key)
+      const raw = `[codelearn:${key}] Unknown backend detail`
+      assert.deepEqual(errorMessage(raw), { key: 'Operation could not be completed.', details: raw })
+    }
+    assert.equal(translate('zh-TW', 'Exit code {code}', Object.create({ code: 2 })), '結束代碼 {code}')
+    assert.equal(translate('zh-TW', 'Exit code {code}', { code: {} }), '結束代碼 {code}')
+    const malformed = '[codelearn:document-external-change] {"path":null}'
+    assert.equal(errorMessage(malformed).details, malformed)
+    const path = 'C:/中文 {code} <html> file.c'
+    const message = errorMessage('[codelearn:document-external-change] ' + JSON.stringify({ path }))
+    assert.equal(message.params.path, path)
+    assert.ok(translate('zh-TW', message.key, message.params).includes(path))
+  } finally {
+    hook.deregister()
+  }
+})

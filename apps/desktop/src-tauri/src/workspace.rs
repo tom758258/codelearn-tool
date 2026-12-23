@@ -314,7 +314,7 @@ impl Workspace {
         let path = self.editable_path(relative)?;
         let bytes = fs::read(path).map_err(|e| format!("Cannot read file: {e}"))?;
         String::from_utf8(bytes)
-            .map_err(|_| "This file is not UTF-8 text; its contents were not changed".into())
+            .map_err(|_| "[codelearn:file-encoding] This file is not UTF-8 text; its contents were not changed".into())
     }
 
     pub fn save_authored(&self, relative: &str, content: &str, expected: &str) -> Result<()> {
@@ -399,7 +399,7 @@ fn resolve_directory(path: &Path) -> Result<PathBuf> {
 fn separate(workspace: &Path, temp: &Path) -> Result<()> {
     if contains_path(workspace, temp)? || contains_path(temp, workspace)? {
         return Err(
-            "Workspace and CodeLearnTemp must be separate, non-overlapping directories".into(),
+            "[codelearn:workspace-overlap] Workspace and CodeLearnTemp must be separate, non-overlapping directories".into(),
         );
     }
     Ok(())
@@ -746,14 +746,13 @@ mod tests {
             root.join("nested"),
             root.parent().unwrap().to_path_buf(),
         ] {
-            assert!(
-                workspace
-                    .apply(Preferences {
-                        workspace_root: Some(root.clone()),
-                        temp_root: Some(temp)
-                    })
-                    .is_err()
-            );
+            assert!(matches!(
+                workspace.apply(Preferences {
+                    workspace_root: Some(root.clone()),
+                    temp_root: Some(temp)
+                }),
+                Err(error) if error.starts_with("[codelearn:workspace-overlap]")
+            ));
         }
         // A sibling with the same string prefix is a separate directory.
         workspace
@@ -1024,7 +1023,12 @@ mod tests {
         fs::set_permissions(&path, permissions).unwrap();
         assert_eq!(fs::read(&path).unwrap(), external.as_bytes());
         fs::write(root.join("invalid.h"), [0xff, 0xfe]).unwrap();
-        assert!(workspace.read_authored("invalid.h").is_err());
+        assert!(
+            workspace
+                .read_authored("invalid.h")
+                .unwrap_err()
+                .starts_with("[codelearn:file-encoding]")
+        );
         assert!(workspace.save_authored("invalid.h", "", "").is_err());
         assert_eq!(fs::read(root.join("invalid.h")).unwrap(), [0xff, 0xfe]);
         fs::write(root.join("image.bin"), "text").unwrap();

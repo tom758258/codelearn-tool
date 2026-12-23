@@ -1,10 +1,26 @@
-import { messageText, type MessageKey } from './i18n'
+import { messageDetails, messageText, type MessageKey } from './i18n'
 import { errorMessage } from './i18n/errors'
 import { useI18n } from './i18n/I18nProvider'
 import { useEffect, useState } from 'react'
 import Editor from './Editor'
-import type { Breakpoint, CompileState, DebugAction, DebugStatus, OpenDocument, RunOutput, Targets, Unit } from './types'
+import type { Breakpoint, CompileState, DebugAction, DebugMessage, DebugStatus, OpenDocument, RunOutput, Targets, Unit } from './types'
 
+function debugMessage(event: DebugMessage, t: (key: MessageKey, params?: Record<string, string | number>) => string): string {
+  if (!event || typeof event !== 'object') return typeof event === 'string' ? event : JSON.stringify(event) ?? ''
+  switch (event.kind) {
+    case 'technical': return event.text
+    case 'running': return t('Program is running')
+    case 'cleanup': return t('Waiting for debugger cleanup')
+    case 'reader_stopped': return t('The debugger event reader stopped unexpectedly')
+    case 'paused': {
+      const reasons = { entry: 'Paused at program entry', breakpoint: 'Paused at breakpoint', step: 'Paused at step', pause: 'Paused at pause request', signal: 'Paused at signal', other: 'Paused at debugger stop' } as const
+      const key = Object.hasOwn(reasons, event.reason) ? reasons[event.reason] : reasons.other
+      return t(key) + (event.signal ? ': ' + event.signal : '')
+    }
+    case 'exited': return t(typeof event.exit_code !== 'number' ? 'Program exited' : 'Program exited with code {code}', typeof event.exit_code !== 'number' ? {} : { code: event.exit_code }) + (typeof event.signal === 'string' && event.signal ? ': ' + event.signal : '')
+    default: return typeof event === 'string' ? event : JSON.stringify(event)
+  }
+}
 function statusText(status: string, t: (key: MessageKey) => string) {
   const known = ['Exited', 'Stopped', 'TimedOut', 'OutputLimitExceeded', 'Running', 'Paused', 'Starting', 'Failed', 'Terminated', 'Idle', 'Timeout', 'OutputLimit', 'ProcessError', 'Ready', 'Finished', 'Stopping', 'Finishing', 'Time limit reached', 'Debugger command timed out', 'Output limit reached', 'Debugger error', 'Process error', 'Could not start debugger'] as const
   return known.find(value => value === status) ? t(status as typeof known[number]) : status
@@ -20,7 +36,7 @@ type Props = {
 }
 
 export default function Workbench(props: Props) {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const { unit, documents, activeFile, compilation, locked, debugEditable, sessionKind, stopping, debugBusy, breakpoints, runOutput, debugView } = props
   const [selectedFrame, setSelectedFrame] = useState(0)
   const hasDirty = Object.values(documents).some(doc => doc.value !== doc.content)
@@ -30,6 +46,7 @@ export default function Workbench(props: Props) {
   const stoppedLine = paused ? debugView.frames[0]?.line : null
   const canBuild = !locked && !!compilation.gcc && !!compilation.targets.primary
   const targets = compilation.targets
+  const buildError = compilation.output?.error ? errorMessage(compilation.output.error, 'Build could not be completed.') : null
   useEffect(() => {
     if (stoppedFile && documents[stoppedFile]) { props.onOpen(stoppedFile); setSelectedFrame(0) }
   }, [stoppedFile, stoppedLine])
@@ -60,14 +77,14 @@ export default function Workbench(props: Props) {
     {!compilation.gcc && <p className="hint">{t("Choose GCC in Settings to build and run. Reading and editing are available without it.")}</p>}
     {!!compilation.gcc && !compilation.gdb && <p className="hint">{t("Choose GDB in Settings to debug.")}</p>}
     <details className="input-panel"><summary>{t("Standard input")}</summary><label htmlFor="stdin">{t("Text to send when the program starts")}</label><textarea id="stdin" rows={3} value={props.stdin} disabled={locked} onChange={event => props.onStdin(event.target.value)} /><p className="hint">{t("Input closes after this text is sent. Running programs have a 30 second time limit.")}</p></details>
-    {compilation.output && <section className="output-panel" aria-label={t("Build output")}><h3>{t(compilation.output.success ? 'Build succeeded' : 'Build failed')}</h3>{compilation.output.error && <div className="tool-error">{messageText(errorMessage(compilation.output.error, 'Build could not be completed.'), t)}<details><summary>{t('Technical details')}</summary><pre>{compilation.output.error}</pre></details></div>}{compilation.output.stdout && <pre>{compilation.output.stdout}</pre>}{compilation.output.stderr && <pre>{compilation.output.stderr}</pre>}{compilation.output.cleanup_errors.map((error, i) => <p key={i} className="tool-error">{error}</p>)}</section>}
-    {runOutput && <section className="output-panel" aria-label={t("Program output")}><h3>{t("Program output")}</h3><p>{runOutput.outcome ? statusText(runOutput.outcome, t) : t('Could not start')}{runOutput.exit_code !== null ? ' · ' + t('Exit code {code}', { code: runOutput.exit_code }) : ''}</p>{runOutput.start_error && <div className="tool-error">{t('Program could not start.')}<details><summary>{t('Technical details')}</summary><pre>{runOutput.start_error}</pre></details></div>}<pre>{runOutput.stdout || t("(No standard output)")}</pre>{runOutput.stderr && <><h4>{t("Standard error")}</h4><pre>{runOutput.stderr}</pre></>}{runOutput.process_errors.map((error, i) => <p className="tool-error" key={i}>{error}</p>)}</section>}
+    {compilation.output && <section className="output-panel" aria-label={t("Build output")}><h3>{t(compilation.output.success ? 'Build succeeded' : 'Build failed')}</h3>{buildError && <div className="tool-error">{messageText(buildError, t)}{messageDetails(buildError) && <details open={locale === 'en'}><summary>{t('Technical details')}</summary><pre>{messageDetails(buildError)}</pre></details>}</div>}{compilation.output.stdout && <pre>{compilation.output.stdout}</pre>}{compilation.output.stderr && <pre>{compilation.output.stderr}</pre>}{compilation.output.cleanup_errors.length > 0 && <div className="tool-error">{t('Process cleanup failed.')}<pre>{compilation.output.cleanup_errors.join('\n')}</pre></div>}</section>}
+    {runOutput && <section className="output-panel" aria-label={t("Program output")}><h3>{t("Program output")}</h3><p>{runOutput.outcome ? statusText(runOutput.outcome, t) : t('Could not start')}{runOutput.exit_code !== null ? ' · ' + t('Exit code {code}', { code: runOutput.exit_code }) : ''}</p>{runOutput.start_error && <div className="tool-error">{t('Program could not start.')}<details open={locale === 'en'}><summary>{t('Technical details')}</summary><pre>{runOutput.start_error}</pre></details></div>}<pre>{runOutput.stdout || t("(No standard output)")}</pre>{runOutput.stderr && <><h4>{t("Standard error")}</h4><pre>{runOutput.stderr}</pre></>}{runOutput.process_errors.length > 0 && <div className="tool-error">{t('Program process error.')}<pre>{runOutput.process_errors.join('\n')}</pre></div>}</section>}
     {debugView && <section className="debug-panel" aria-label={t("Debugger")}><div className="editor-toolbar"><h3>{t("Debugger")}</h3><span>{statusText(debugView.state, t)}</span></div>
       <div className="actions">{(['continue', 'step_into', 'step_over', 'step_out'] as const).map((kind, i) => <button key={kind} disabled={!paused || debugBusy} onClick={() => props.onDebugAction({ kind })}>{[t("Continue"), t("Step into"), t("Step over"), t("Step out")][i]}</button>)}<button disabled={!debugView.active || debugView.state !== 'Running' || stopping || debugBusy} onClick={() => props.onDebugAction({ kind: 'pause' })}>{t("Pause")}</button></div>
       <div className="debug-details"><section><h4>{t("Variables")}</h4>{paused ? <table><thead><tr><th>{t("Name")}</th><th>{t("Value")}</th></tr></thead><tbody>{debugView.variables.map((variable, index) => <tr key={index}><td>{variable.name}{variable.is_argument ? t(" (argument)") : ''}</td><td>{variable.value ?? t("Unavailable")}</td></tr>)}</tbody></table> : <p className="hint">{t("Variables are available while paused.")}</p>}</section><section><h4>{t("Call stack")}</h4><ul className="stack">{debugView.frames.map(frame => <li key={frame.level}><button disabled={!paused || debugBusy} aria-pressed={selectedFrame === frame.level} onClick={() => { setSelectedFrame(frame.level); if (frame.file && documents[frame.file]) props.onOpen(frame.file); props.onDebugAction({ kind: 'variables', frame: frame.level }) }}>{frame.function ?? t("Unknown function")} · {frame.display_file ?? t("Unknown source")}{frame.line ? `:${frame.line}` : ''}</button></li>)}</ul></section></div>
       <h4>{t("Program output")}</h4><pre>{debugView.stdout || t("(No standard output)")}</pre>{debugView.stderr && <><h4>{t("Standard error")}</h4><pre>{debugView.stderr}</pre></>}
-      {debugView.output && <><p>{statusText(debugView.output.outcome, t)}{debugView.output.exit_code !== null ? ' · ' + t('Exit code {code}', { code: debugView.output.exit_code }) : ''}</p>{debugView.output.process_errors.map((error, i) => <p className="tool-error" key={i}>{error}</p>)}</>}
-      {debugView.error && <div className="tool-error">{t('Debugger operation failed.')}<details><summary>{t('Technical details')}</summary><pre>{debugView.error}</pre></details></div>}<details><summary>{t("Debugger messages")}</summary><pre>{debugView.events.join('\n')}</pre></details>
+      {debugView.output && <><p>{statusText(debugView.output.outcome, t)}{debugView.output.exit_code !== null ? ' · ' + t('Exit code {code}', { code: debugView.output.exit_code }) : ''}</p>{debugView.output.process_errors.length > 0 && <div className="tool-error">{t('Debugger process error.')}<pre>{debugView.output.process_errors.join('\n')}</pre></div>}</>}
+      {debugView.error && <div className="tool-error">{t('Debugger operation failed.')}<details open={locale === 'en'}><summary>{t('Technical details')}</summary><pre>{debugView.error}</pre></details></div>}<details><summary>{t("Debugger messages")}</summary><pre>{debugView.events.map(event => debugMessage(event, t)).join('\n')}</pre></details>
     </section>}
   </section>
 }
