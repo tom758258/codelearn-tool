@@ -35,3 +35,75 @@ Level: B
 3. `const int max = 10;` 為什麼不能再指定 `max = 11;`？
 
 你可以回到本章的 Program Block 修改程式、保存、執行並核對預測。需要恢復起始檔案時，使用 **Reset exercise** 並閱讀確認訊息；此操作只針對目前練習的教材檔案，不會修改其他章節或原始教材。
+
+## 詳細解答（Detailed Solutions）
+
+先完成 Practice 再核對。以下為參考解法與推導；只要符合題意的必要條件、輸出、資料及資源處理要求，其他正確寫法也可以。
+
+### Q1｜替資料選擇型態
+
+**答案：** 年齡使用 `int`；電壓使用 `double`；等級字母使用
+`char`；計數器使用 `int`。
+
+**推導：** 選擇型態時先看資料本身的性質，再考慮是否需要小數或單一字元。
+
+**常見錯誤：** 把單一字母寫成 `double`，或把需要小數的電壓存入 `int`
+而失去小數部分。
+
+### Q2｜追蹤變數變化
+
+**答案：**
+
+```text
+7
+6.6
+B
+```
+
+**推導：** `count` 從 4 加 3 變成 7；`voltage` 從 3.3 乘 2 變成
+6.6；`status` 從 `'A'` 重新指定為 `'B'`。
+
+**常見錯誤：** 只看變數初始化值，忽略後續指定敘述會改變目前保存的值。
+
+### Q3｜修正格式指定符
+
+**答案：**
+
+```c
+printf("%d\n", attempts);
+printf("%f\n", temperature);
+printf("%c\n", grade);
+```
+
+**推導：** `int` 使用 `%d`；`double` 在 `printf` 中使用 `%f`；`char`
+使用
+`%c`（傳入可變引數時，`char` 值通常提升為 `int`）。原程式三行格式都與變數型態不匹配，可能導致未定義行為，不能依賴某次執行結果。
+
+**常見錯誤：** 把 `printf` 的 `%f` 與 `scanf`
+的格式規則混為一談；兩者對浮點數的格式指定有不同要求。
+
+### Q4｜建立資料並輸出
+
+**參考解答：**
+
+```c
+#include <stdio.h>
+int main(void)
+{
+    double temperature = 26.5;
+    int attempts = 3;
+    char grade = 'B';
+    printf("Temperature: %.1f\n", temperature);
+    printf("Attempts: %d\n", attempts);
+    printf("Grade: %c\n", grade);
+    return 0;
+}
+```
+
+**推導：** 宣告時指定型態及初值，輸出時使用相符格式。`%.1f`
+讓溫度顯示一位小數。
+
+**常見錯誤：** `grade` 使用雙引號，或將 `temperature` 的格式誤寫為
+`%d`。
+
+**自行核對：** 原資料須輸出三行指定文字。另把溫度改為 `-2.5`、次數為 `0`、等級為 `'C'`，應依序輸出 `Temperature: -2.5`、`Attempts: 0`、`Grade: C`；標籤及格式不變。

@@ -31,3 +31,90 @@ Sum: 30
 3. `free` 之後還能讀取舊指標指向的資料嗎？
 
 你可以回到本章的 Program Block 修改程式、保存、執行並核對預測。需要恢復起始檔案時，使用 **Reset exercise** 並閱讀確認訊息；此操作只針對目前練習的教材檔案，不會修改其他章節或原始教材。
+
+## 詳細解答（Detailed Solutions）
+
+先完成 Practice 再核對。以下為參考解法與推導；只要符合題意的必要條件、輸出、資料及資源處理要求，其他正確寫法也可以。
+
+### Q1｜計算配置大小
+
+**答案：** 使用 `count * sizeof *values`，表示配置足以容納 5 個 `int`
+的空間。
+
+**推導：** `sizeof *values`
+取得指標所指向型態的大小，因此不必在程式中硬編 `4`。不同平台的 `int`
+大小可能不同。題目固定配置五個元素；處理任意外部 `count` 時還需要檢查大小乘法是否溢位。
+
+**常見錯誤：** 直接寫
+`malloc(5 * 4)`，把特定平台的型態大小假設成所有平台都相同。
+
+### Q2｜追蹤動態陣列內容
+
+**答案：** 輸出 `10 20 30`。
+
+**推導：** 程式先配置三個 `int` 的空間並檢查結果不是
+`NULL`；迴圈依序寫入 10、20、30；輸出元素後使用 `free` 釋放空間。
+
+**常見錯誤：** 配置後直接讀取元素，沒有先寫入有效值。
+
+### Q3｜找出記憶體洩漏路徑
+
+**答案：** `some_error` 為真時直接
+`return 2`，沒有釋放已配置的記憶體，形成記憶體洩漏。
+
+修正：
+
+```c
+if (some_error) {
+    free(values);
+    return 2;
+}
+```
+
+**推導：**
+成功配置後，程式必須確保所有離開該資源生命週期的路徑都能釋放記憶體。
+
+**常見錯誤：** 只檢查正常結束路徑是否有 `free`，忽略中途提前返回的分支。
+
+### Q4｜配置三個數值並找最大值
+
+**參考解答：**
+
+```c
+#include <stddef.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void)
+{
+    const size_t count = 3;
+    int *values = malloc(count * sizeof *values);
+    if (values == NULL) {
+        puts("Allocation failed");
+        return 1;
+    }
+
+    values[0] = 12;
+    values[1] = 7;
+    values[2] = 20;
+    int maximum = values[0];
+
+    for (size_t i = 1; i < count; ++i) {
+        if (values[i] > maximum) {
+            maximum = values[i];
+        }
+    }
+
+    printf("Max: %d\n", maximum);
+    free(values);
+    return 0;
+}
+```
+
+**推導：**
+先將三個元素初始化，再以第一個元素作為目前最大值，逐一比較更新。輸出後釋放記憶體。
+
+**常見錯誤：** 把 `maximum` 初始設成
+0，若資料全部為負數就可能得到錯誤答案；或在 `free` 後繼續使用陣列。
+
+**自行核對：** 原資料輸出 `Max: 20`；把三個元素改成 `-12`、`-7`、`-20` 應輸出 `Max: -7`。若配置失敗，須顯示 `Allocation failed`、回傳非零，且不解參照 `NULL`；此路徑可先人工核對，不要為此耗盡系統記憶體。正常路徑須釋放配置。

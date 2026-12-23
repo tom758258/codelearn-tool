@@ -74,7 +74,7 @@ mod tests {
         assert_eq!(first.courses.len(), 1);
         let entry = &first.courses[0];
         assert_eq!(entry.id, "c-foundations");
-        assert_eq!(entry.version, "1.0");
+        assert_eq!(entry.version, "1.1");
         assert_eq!(workspace.course(&entry.key).unwrap().chapters.len(), 17);
 
         let exercise = workspace
