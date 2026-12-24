@@ -185,9 +185,9 @@ class ReleaseTests(unittest.TestCase):
             name = part["name"]
             part["status"] = "PASS"
             if name in ra.TESTS:
-                part["result"] = {"passed": ra.TESTS[name], "ignored": 0}
+                part["result"] = {"passed": ra.TESTS[name], "ignored": 0, "measured": 0, "filtered": 15}
             elif name in {"core-tests", "tauri-tests"}:
-                part["result"] = {"passed": 2, "ignored": 5 if name == "tauri-tests" else (9 if target == "windows-x64" else 8)}
+                part["result"] = {"passed": 2, "ignored": 5 if name == "tauri-tests" else (9 if target == "windows-x64" else 8), "measured": 0, "filtered": 0}
             elif name == "test-appearance":
                 part["result"] = dict(ra.APPEARANCE_RESULT)
             elif name in {"test-help", "test-release-contract"}:
@@ -219,6 +219,22 @@ class ReleaseTests(unittest.TestCase):
             report.write(directory)
             with self.assertRaises(ValueError):
                 ra.verify_upload(HEAD, RUN, ATTEMPT, emit=False)
+            for group, field, value in (
+                ("core-tests", "filtered", 1), ("tauri-tests", "filtered", 1),
+                ("core-tests", "measured", 1), ("test-debug", "measured", 1),
+                ("test-debug", "filtered", -1), ("test-debug", "filtered", False),
+                ("test-debug", "filtered", None), ("core-tests", "filtered", "0"),
+            ):
+                with self.subTest(rust_group=group, field=field, value=value):
+                    report.data = json.loads(json.dumps(baseline))
+                    result = next(s for s in report.data["steps"] if s["name"] == group)["result"]
+                    if value is None:
+                        result.pop(field)
+                    else:
+                        result[field] = value
+                    report.write(directory)
+                    with self.assertRaises(ValueError):
+                        ra.verify_upload(HEAD, RUN, ATTEMPT, emit=False)
             for field, value in (("tests", 4), ("passed", 4), ("failed", 1),
                                  ("cancelled", 1), ("skipped", 1), ("todo", 1),
                                  ("skipped", False), ("tests", "5"), ("passed", 5.0),
@@ -509,19 +525,33 @@ class ReleaseTests(unittest.TestCase):
                     ra.course_check({})
 
     def test_number_of_required_tests(self):
-        with patch.object(ra, "command", return_value="test result: ok. 0 passed; 0 failed; 0 ignored;"):
-            with self.assertRaises(ValueError):
-                ra.cargo_test(["cargo", "test"], {}, expected=3)
-        with patch.object(ra, "command", return_value="test result: ok. 3 passed; 0 failed; 1 ignored;"):
-            with self.assertRaises(ValueError):
-                ra.cargo_test(["cargo", "test"], {}, expected=3, expected_ignored=0)
-        good = "test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s"
-        for output in (good + "\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;",
-                       good + "\ntest result: malformed", good.replace("0 failed", "1 failed")):
-            with self.subTest(output=output), patch.object(ra, "command", return_value=output):
+        def summary(passed=3, failed=0, ignored=0, measured=0, filtered=0):
+            return (f"test result: ok. {passed} passed; {failed} failed; {ignored} ignored; "
+                    f"{measured} measured; {filtered} filtered out; finished in 0.01s")
+        cases = [
+            (summary(passed=0), {"expected": 3}),
+            (summary(ignored=1), {"expected": 3, "expected_ignored": 0}),
+            (summary(failed=1), {}),
+            (summary(measured=1), {}),
+            (summary(filtered=1, ignored=1, passed=1), {"expected_ignored": 1}),
+            (summary(filtered=1), {"allow_filtered": True}),
+            (summary() + "\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;", {}),
+            (summary() + "\ntest result: malformed", {}),
+            ("test result: ok. 1 passed; 0 failed; 1 ignored; garbage", {}),
+            ("test result: ok. 1 passed; 0 failed; 1 ignored;", {}),
+            (summary().replace("finished in 0.01s", "finished in bogus"), {}),
+        ]
+        for output, kwargs in cases:
+            with self.subTest(output=output, kwargs=kwargs), patch.object(ra, "command", return_value=output):
                 with self.assertRaises(ValueError):
-                    ra.cargo_test(["cargo", "test"], {}, expected=3, expected_ignored=0)
-
+                    ra.cargo_test(["cargo", "test"], {}, **kwargs)
+        with patch.object(ra, "command", return_value=summary(ignored=1) + "\n" + summary(passed=0)):
+            self.assertEqual(ra.cargo_test(["cargo", "test"], {}, expected_ignored=1),
+                             {"passed": 3, "ignored": 1, "measured": 0, "filtered": 0})
+        with patch.object(ra, "command", return_value=summary(filtered=12)):
+            self.assertEqual(ra.cargo_test(["cargo", "test", "--", "--ignored"], {}, expected=3,
+                                           expected_ignored=0, allow_filtered=True),
+                             {"passed": 3, "ignored": 0, "measured": 0, "filtered": 12})
 
 
 if __name__ == "__main__":

@@ -170,24 +170,33 @@ def required_tools(target, env):
     return results
 
 
-def cargo_test(args, env, minimum=1, expected=None, expected_ignored=None):
+def cargo_test(args, env, minimum=1, expected=None, expected_ignored=None, *, allow_filtered=False):
     out = command(args, env=env, capture=True)
     # Rust's libtest summaries cover every test executable; zero-test auxiliary
     # binaries may exist but every required group must run nonzero real tests.
     lines = re.findall(r"(?m)^test result:.*$", out)
     summaries = [re.fullmatch(
-        r"test result: ok\. (\d+) passed; (\d+) failed; (\d+) ignored;.*", line
+        r"test result: ok\. ([0-9]+) passed; ([0-9]+) failed; ([0-9]+) ignored; "
+        r"([0-9]+) measured; ([0-9]+) filtered out; finished in [0-9]+(?:\.[0-9]+)?s", line
     ) for line in lines]
     require(bool(summaries) and all(summaries), "Missing, failed or malformed Rust test result summary")
     passed = sum(int(row[1]) for row in summaries)
     failed = sum(int(row[2]) for row in summaries)
     ignored = sum(int(row[3]) for row in summaries)
+    measured = sum(int(row[4]) for row in summaries)
+    filtered = sum(int(row[5]) for row in summaries)
+    require(measured == 0, "Unexpected measured Rust benchmark count")
+    # Only the explicitly enumerated real-toolchain/ignored groups may filter
+    # ordinary tests; baseline Cargo checks must not silently omit any tests.
+    require(not allow_filtered or (expected is not None and expected_ignored == 0),
+            "Filtered Rust groups require an exact opt-in test count")
+    require(allow_filtered or filtered == 0, "Baseline Rust test group filtered out required tests")
     require(failed == 0 and passed >= minimum, "Required Rust test group executed zero or failed tests")
     require(expected is None or passed == expected, "Unexpected required Rust test count")
     require(expected_ignored is None or ignored == expected_ignored,
             "Ignored Rust tests do not match explicit opt-in validation groups")
-    print(f"Rust test summary: {passed} passed, {ignored} ignored")
-    return {"passed": passed, "ignored": ignored}
+    print(f"Rust test summary: {passed} passed, {ignored} ignored, {measured} measured, {filtered} filtered out")
+    return {"passed": passed, "ignored": ignored, "measured": measured, "filtered": filtered}
 
 
 def node_tests(env):
@@ -343,9 +352,12 @@ def verify_upload(expected_head, run_id, attempt, *, emit=True):
                           "test-help", "test-release-contract", "native-smoke"}:
             require("result" not in item, "Unexpected report step result")
         count = result.get("passed", 0) if isinstance(result, dict) else 0
+        if name in {*TESTS, "core-tests", "tauri-tests"}:
+            require(isinstance(result, dict) and set(result) == {"passed", "ignored", "measured", "filtered"}
+                    and all(type(value) is int and value >= 0 for value in result.values())
+                    and count > 0 and result["measured"] == 0, "Invalid Rust test result counts")
         if name in TESTS:
-            require(type(count) is int and count == TESTS[name] and set(result) == {"passed", "ignored"}
-                    and type(result["ignored"]) is int and result["ignored"] == 0, "Required test count mismatch")
+            require(count == TESTS[name] and result["ignored"] == 0, "Required test count mismatch")
         elif name == "test-course":
             require(isinstance(result, dict) and result == {"programs": 17, "questions": 74}
                     and all(type(value) is int for value in result.values()), "Curriculum report incomplete")
@@ -355,7 +367,7 @@ def verify_upload(expected_head, run_id, attempt, *, emit=True):
         elif name in {"core-tests", "tauri-tests", "test-help", "test-release-contract"}:
             require(type(count) is int and count > 0, "Zero required tests in report")
             if name in {"core-tests", "tauri-tests"}:
-                require(set(result) == {"passed", "ignored"}, "Unexpected Rust test result fields")
+                require(result["filtered"] == 0, "Baseline Rust test report filtered out required tests")
                 expected_ignored = 5 if name == "tauri-tests" else (9 if target == "windows-x64" else 8)
                 require(type(result.get("ignored")) is int and result["ignored"] == expected_ignored, "Unreconciled ignored tests in report")
             else:
@@ -439,7 +451,7 @@ def accept(expected_head=None):
                 env["CODELEARN_TEST_GCC"] = trusted_tool("GCC", str(bin_dir / "gcc.exe"))
                 require(not (bin_dir / "gdb.exe").exists(), "GDB must be absent before read-only query")
                 return cargo_test(["cargo", "test", "--workspace", "--locked", "--test", "toolchain_setup",
-                                   "--", "--ignored", "--nocapture"], env, expected=1, expected_ignored=0)
+                                   "--", "--ignored", "--nocapture"], env, expected=1, expected_ignored=0, allow_filtered=True)
             report.step("msys2-read-only", msys2_preflight)
 
             def prepare_gdb():
@@ -466,10 +478,10 @@ def accept(expected_head=None):
         for name in ("build", "run", "debug"):
             report.step("test-" + name, lambda name=name: cargo_test(
                 ["cargo", "test", "--workspace", "--locked", "--test", name, "--", "--ignored", "--nocapture"],
-                env, expected=TESTS["test-" + name], expected_ignored=0))
+                env, expected=TESTS["test-" + name], expected_ignored=0, allow_filtered=True))
         report.step("test-tauri-toolchain", lambda: cargo_test(
             ["cargo", "test", "--locked", *manifest, "--", "--ignored", "--nocapture"],
-            env, expected=TESTS["test-tauri-toolchain"], expected_ignored=0))
+            env, expected=TESTS["test-tauri-toolchain"], expected_ignored=0, allow_filtered=True))
         report.step("test-course", lambda: course_check(env))
         report.step("test-release-contract", lambda: python_tests("scripts/test_release.py", env))
         source = report.step("desktop-package", lambda: build(ROOT, target, install=False))
