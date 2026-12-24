@@ -21,6 +21,14 @@ jobs:
       - name: Verify bundled C learning materials
         working-directory: .
         run: python3 scripts/check_c_foundations.py
+      - name: Verify offline Desktop Help
+        working-directory: .
+        run: |
+          python3 -m venv "$RUNNER_TEMP/codelearn-help"
+          HELP_PY="$RUNNER_TEMP/codelearn-help/bin/python"
+          "$HELP_PY" -m pip install -r scripts/requirements-help.txt
+          "$HELP_PY" -B scripts/test_generate_help.py
+          "$HELP_PY" scripts/generate_help.py --check
       - name: Install Node.js
         uses: actions/setup-node@v4
         with:

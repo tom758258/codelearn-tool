@@ -106,13 +106,15 @@ In **Projects**, choose **Import project** to copy an ordinary C project folder.
 
 **Settings** contains workspace, temporary folder, GCC, and GDB choices. Enter or browse absolute folders and choose **Apply folders**. **Use default** stages a default until applied. Defaults are `LearningWorkspace` under Tauri's `appDataDir` and `CodeLearnTemp` under `appCacheDir`. Preferences live in `workspace-settings.json` under `appConfigDir`, separate from both data roots. Invalid saved settings display errors without silently falling back. Changing folders keeps old data and never clears temporary files.
 
-Use **Find installed tools**, or enter an absolute executable path and choose **Check tool**, then explicitly **Use GCC** or **Use GDB**. GCC must pass a real compile/link check. GDB validation checks version/startup; debugging checks MI3 compatibility at launch. Saved paths are revalidated when the app starts. An invalid GDB does not prevent a valid GCC from building or running. Changing workspace keeps tool selections. Tools are never installed, replaced, or selected automatically, and the system PATH is not changed.
+Use **Find installed tools**, or enter an absolute executable path and choose **Check tool**, then explicitly **Use GCC** or **Use GDB**. GCC must pass a real compile/link check. GDB validation checks the executable and a successful GNU GDB `--version` response; Debug checks actual MI3 session startup and compatibility. Saved paths are revalidated when the app starts. An invalid GDB does not prevent a valid GCC from building or running. Changing workspace keeps tool selections. Tools are never installed, replaced, or selected automatically, and the system PATH is not changed.
 
 See [Toolchain setup](../toolchain-setup.md) for MSYS2 read-only assessment and manual installation.
 
 ## Language and appearance
 
 Open **Settings → Appearance** to choose English or Traditional Chinese and System, Light or Dark. The first launch uses the system locale (Traditional Chinese when detected, otherwise English) and follows system color mode. Both preferences are saved independently of workspace and toolchain settings. Course language, program source, and original GCC/GDB and program output are unchanged. Monaco's built-in menus and find controls use the offline language resource selected on startup; restart the application after changing language to refresh those controls. Native window appearance and system dialog language depend on platform support.
+
+The header **Help** opens the separate bilingual offline [User Guide](USER_GUIDE.md). Reopening with the same language/theme focuses it and preserves reading position; changed preferences apply on the next click. Closing Help does not stop Run/Debug. Actual main-window destruction closes Help, while cancellation retains it. Vite copies both HTML pages and CSS from `public/help/` to `dist/help/` for Tauri packaging; a normal build and application launch need no Python. See [Help maintenance](../help/README.md) and [testing guidelines](../testing-guidelines.md).
 
 ## Editing and saving
 

@@ -80,6 +80,8 @@ Architecture rules:
 
 ## 8. Testing And Validation
 
+Follow [Testing and validation guidelines](docs/testing-guidelines.md) for test selection, evidence and Help maintenance boundaries.
+
 - Test the behavior actually changed. Prioritize important contracts, cross-component boundaries, failure handling, privacy, and execution safety.
 - Do not automatically add a permanent regression test for every minor fix. Prefer focused tests over redundant or implementation-coupled coverage.
 - Keep default Phase 0 tests independent of installed GCC/GDB and student programs. Introduce real toolchain validation only when the relevant feature is implemented.
@@ -119,7 +121,7 @@ cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
 - Keep durable architecture or contract detail in focused documentation only when the implemented feature requires it.
 - Separate user-facing instructions from maintainer/build notes when the project grows.
 - Maintain user-facing documentation in both English and Traditional Chinese (`zh-TW`). Keep their content semantically aligned and update both versions in the same change when the documented behavior or guidance changes.
-- Do not create empty translated guides, duplicated internal documentation, or a Help generator solely to satisfy the bilingual documentation rule.
+- Do not create empty translated guides or duplicated internal documentation. The approved Desktop offline Help is maintained in [English and Traditional Chinese user guides](docs/desktop/USER_GUIDE.md) and [Help maintenance](docs/help/README.md). When a user operation, default, limit or referenced course changes, update both affected guides and regenerate their tracked assets in the same change. Never hand-edit generated files.
 - Do not put temporary validation reports, local evidence, personal context, or private paths in tracked public documentation.
 - Update documentation when implemented behavior, supported platforms, installation steps, or build requirements change.
 

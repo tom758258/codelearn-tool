@@ -48,6 +48,7 @@ const known: Record<string, MessageKey> = {
   "build-cleanup": "Compilation cleanup failed. See the details below"
 }
 const operations: Record<string, MessageKey> = {
+  open_help: 'Cannot open Help.',
   get_course: 'Cannot load course.', get_course_content: 'Cannot load course.',
   remove_learning: 'Cannot remove course or project.',
   import_learning: 'Cannot import course or project.', open_unit: 'Cannot open exercise or project.',

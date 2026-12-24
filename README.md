@@ -11,6 +11,7 @@ A Windows and Linux desktop application for learning programming, starting with 
 - Monaco multi-file editing, explicit compile-source selection, Build, Run, Stop and GDB/MI3 Debug with breakpoints, stepping, variables and call stack.
 - Close courses or projects without exiting the app or deleting saved data; Remove is separate and permanently deletes the selected workspace copy after confirmation.
 - Workspace, Temp, GCC and GDB settings; English and Traditional Chinese UI, System/Light/Dark themes.
+- Bilingual offline Help, opened independently from the header with the current language and theme; see the [User Guide](docs/desktop/USER_GUIDE.md).
 - Windows read-only MSYS2 UCRT64 setup check and package preview; automatic toolchain installation is not available.
 - Files and settings remain local; no telemetry, cloud services, course authoring, automatic grading or learning-progress storage. Student program execution is not sandboxed.
 

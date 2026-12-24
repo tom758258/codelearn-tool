@@ -1,4 +1,6 @@
 export const en = {
+  "Help": "Help",
+  "Cannot open Help.": "Cannot open Help.",
   "Removal failed and not all workspace data could be restored. Inspect the retained locations.": "Removal failed and not all workspace data could be restored. Inspect the retained locations.",
   "Item is no longer registered. The removal reply was lost; check the workspace for retained data.": "Item is no longer registered. The removal reply was lost; check the workspace for retained data.",
   "Removal result could not be confirmed. Retry checking the workspace.": "Removal result could not be confirmed. Retry checking the workspace.",
