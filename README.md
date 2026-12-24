@@ -84,7 +84,15 @@ After `npm ci` in `apps/desktop`:
 
 Windows produces a standalone EXE without installer; it requires Microsoft Edge WebView2 Runtime on the destination machine. Linux produces an AppImage on Ubuntu 24.04 x64, without a .deb; grant execute permission with `chmod +x <file>.AppImage`. Older distributions and all Linux desktops are not guaranteed compatible.
 
-Open **Actions → Build Desktop → Run workflow** and select Windows, Linux or Both (two independent jobs). Artifacts are named `codelearn-tool-windows-x64-<short-sha>` or `codelearn-tool-linux-x64-<short-sha>`, request **30 days** of retention; checked for nonzero size, not runtime compatibility. No releases or tags are created.
+Open **Actions → Build Windows Desktop** or **Build Linux Desktop → Run workflow**. Each workflow independently provides **build** (default, ordinary build) and **release-acceptance** (complete applicable automated checks, native packaged startup/close smoke, and same-candidate verification). No release or tag is created.
+
+| Download | Artifact name |
+| --- | --- |
+| Ordinary build | `codelearn-tool-<platform>-<short-sha>` |
+| Accepted candidate | `codelearn-tool-release-acceptance-<platform>-<short-sha>` |
+| Acceptance evidence | `codelearn-tool-acceptance-evidence-<platform>-<short-sha>-<run-id>-<attempt>` |
+
+Platform is `windows-x64` or `linux-x64`; short SHA is the actual Git HEAD (at least seven characters). All downloads request **30 days** retention. The candidate contains the original EXE/AppImage and `checksums.txt`; evidence contains `report.json` and `summary.md`, including the full source commit. Failed/blocked acceptance never uploads a candidate. Automatic acceptance does not replace full native GUI verification or publication approval.
 
 ## Testing and verification
 
@@ -96,7 +104,7 @@ Open **Actions → Build Desktop → Run workflow** and select Windows, Linux or
 | Course | Bundled C material consistency |
 | Toolchain | Conditional opt-in GCC/GDB integration and Windows MSYS2 read-only checks |
 | GUI | Actual Windows/Linux Desktop interaction |
-| Packaging | Manual EXE/AppImage build, distinct from GUI verification |
+| Packaging | Manual EXE/AppImage build and release acceptance, distinct from full GUI verification |
 
 From the repository root:
 

@@ -1,0 +1,127 @@
+"""Shared build entry point: normal build and release acceptance use identical packaging."""
+from __future__ import annotations
+
+import argparse
+import os
+from pathlib import Path
+import subprocess
+import signal
+import sys
+
+sys.dont_write_bytecode = True
+
+from release_package import (DESKTOP, ROOT, TAURI, artifact, current_platform, identity,
+                             ordinary_paths, plain_file, require, git)
+
+
+def run(args, cwd=ROOT, env=None, *, capture=False, timeout=3600):
+    # Windows npm is an executable command file. No shell interpretation of
+    # caller-controlled project paths or flags.
+    if os.name == "nt" and args[0] == "npm":
+        args = ["npm.cmd", *args[1:]]
+    startup = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
+    proc = subprocess.Popen(args, cwd=cwd, env=env, **startup,
+                            stdout=subprocess.PIPE if capture else None,
+                            stderr=subprocess.STDOUT if capture else None,
+                            text=True, encoding="utf-8", errors="replace")
+    try:
+        stdout, _ = proc.communicate(timeout=timeout)
+    except BaseException as error:
+        cleanup_failed = False
+        try:
+            if os.name == "nt":
+                if proc.poll() is None:
+                    subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                                   check=True, timeout=10, capture_output=True)
+            else:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            proc.communicate(timeout=10)
+        except BaseException:
+            cleanup_failed = True
+            try:
+                proc.kill()
+                proc.wait(timeout=5)
+            except BaseException:
+                pass
+        if cleanup_failed:
+            reason = "Command timed out" if isinstance(error, subprocess.TimeoutExpired) else "Command interrupted"
+            raise RuntimeError(f"{reason}; process-tree cleanup also failed") from error
+        raise
+    if proc.returncode:
+        if capture and stdout:
+            print(stdout, flush=True)
+        raise subprocess.CalledProcessError(proc.returncode, args, output=stdout)
+    return stdout
+
+
+def clean_output(root, target):
+    # Only remove existing selected build outputs, never recursively delete build
+    # directories or unrelated files. Check directory components before unlinking.
+    for relative in (TAURI / "target", TAURI / "target/release",
+                     TAURI / "target/release/bundle", TAURI / "target/release/bundle/appimage"):
+        directory = root / relative
+        if directory.exists() or directory.is_symlink():
+            require(directory.is_dir() and not directory.is_symlink() and
+                    not getattr(directory.lstat(), "st_file_attributes", 0) & 0x400,
+                    "Build output directory is not an ordinary directory")
+    for path in ordinary_paths(root, target):
+        if path.exists() or path.is_symlink():
+            # An empty old output may be legitimately left by interrupted build.
+            info = path.lstat()
+            import stat
+            require(stat.S_ISREG(info.st_mode) and not getattr(info, "st_file_attributes", 0) & 0x400,
+                    "Unexpected linked/non-regular build output")
+            path.unlink()
+
+
+def build(root, target, *, install=True):
+    require(current_platform() == target, "Build cannot target a different operating system")
+    env = os.environ.copy()
+    env["CARGO_TARGET_DIR"] = str(root / TAURI / "target")
+    env.pop("CARGO_BUILD_TARGET", None)
+    if target == "windows-x64":
+        env["RUSTUP_TOOLCHAIN"] = "stable-x86_64-pc-windows-msvc"
+    if install:
+        run(["npm", "ci"], root / DESKTOP, env)
+    clean_output(root, target)
+    mode = ["--no-bundle"] if target == "windows-x64" else ["--bundles", "appimage"]
+    run(["npm", "run", "tauri", "--", "build", *mode, "--", "--locked"],
+        root / DESKTOP, env)
+    return artifact(root, target)
+
+
+def outputs(**values):
+    destination = os.getenv("GITHUB_OUTPUT")
+    if destination:
+        with open(destination, "a", encoding="utf-8", newline="\n") as stream:
+            for key, value in values.items():
+                require("\n" not in str(value) and "\r" not in str(value), "Invalid output value")
+                stream.write(f"{key}={value}\n")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--mode", choices=["build", "release-acceptance"], default="build")
+    parser.add_argument("--expected-head", default=os.getenv("GITHUB_SHA"))
+    args = parser.parse_args()
+    if args.mode == "release-acceptance":
+        from release_acceptance import accept
+        return accept(expected_head=args.expected_head)
+    head, short = identity(ROOT, args.expected_head, clean=False)
+    target = current_platform()
+    path = build(ROOT, target)
+    require(identity(ROOT, head, clean=False)[0] == head, "HEAD changed during build")
+    outputs(short_sha=short, artifact_path=path.relative_to(ROOT).as_posix())
+    print(f"Built {path.name} ({target}, {short})")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Exception as error:
+        print(f"Build failed: {error}", file=sys.stderr)
+        sys.exit(1)

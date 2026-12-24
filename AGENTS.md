@@ -74,7 +74,7 @@ Architecture rules:
 - Keep Rust and npm lockfiles tracked; use npm with Node.js 24 and `npm ci` in CI for reproducibility.
 - Windows and Linux are first-class targets. Avoid unnecessary platform-specific assumptions in Core.
 - Automatic CI checks Frontend once and Core/Tauri on both operating systems; triggers are `main` pushes and pull requests.
-- Keep Desktop release builds in one manual `build-desktop.yml` workflow with Windows / Linux / Both selection.
+- Keep Desktop release builds in separate manual `build-desktop-windows.yml` and `build-desktop-linux.yml` workflows, each with `build` and `release-acceptance` modes. Release acceptance runs all applicable checks, an isolated native startup/close smoke and a same-candidate integrity gate; never reuse prior test results or rebuild after acceptance. Ordinary build does not run the full acceptance.
 - Windows produces a standalone EXE; Linux produces an AppImage built on Ubuntu 24.04 x64. Do not introduce installers or `.deb` packages without approval.
 - Upload platform-specific artifacts labeled with a short commit SHA and retain them for 30 days. Do not confuse build success with verified desktop runtime compatibility.
 

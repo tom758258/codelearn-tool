@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import tempfile
@@ -205,22 +206,22 @@ def check() -> None:
 
             run_dir = work / cid
             run_dir.mkdir()
-            binary = run_dir / "program"
+            binary = run_dir / ("program.exe" if os.name == "nt" else "program")
             build = subprocess.run(
-                ["gcc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-g",
+                [os.getenv("CODELEARN_TEST_GCC") or "gcc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-g",
                  *map(str, to_compile), "-I", str(source_dir), "-o", str(binary)],
-                text=True, capture_output=True, timeout=30,
+                text=True, encoding="utf-8", errors="replace", capture_output=True, timeout=30,
             )
             assert build.returncode == 0, f"{cid} compile failed:\n{build.stderr}"
             stdin, expected = EXPECTED[cid]
-            run = subprocess.run([str(binary)], input=stdin, text=True,
+            run = subprocess.run([str(binary)], input=stdin, text=True, encoding="utf-8",
                                  capture_output=True, timeout=10, cwd=run_dir)
             assert run.returncode == 0 and run.stdout == expected, (
                 f"{cid} output mismatch: code={run.returncode}, out={run.stdout!r}, "
                 f"err={run.stderr!r}, expected={expected!r}"
             )
             if cid == "c04-input-output":
-                invalid = subprocess.run([str(binary)], input="abc\n", text=True,
+                invalid = subprocess.run([str(binary)], input="abc\n", text=True, encoding="utf-8",
                                          capture_output=True, timeout=10, cwd=run_dir)
                 assert invalid.returncode == 1 and invalid.stdout == "Invalid input\n", (
                     f"C04 invalid input mismatch: {invalid}"
