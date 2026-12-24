@@ -4,7 +4,9 @@ from __future__ import annotations
 import ctypes
 from ctypes import wintypes as w
 import os
-from pathlib import Path
+import re
+import sys
+from pathlib import Path, PureWindowsPath
 import signal
 import time
 
@@ -23,6 +25,9 @@ def group_alive(pid):
         except (FileNotFoundError, ProcessLookupError, PermissionError):
             continue
     return False
+
+
+WINDOWS_DRAIN_SECONDS = 5  # Provisional bounded grace; native runner timing must be measured.
 
 
 def wait_empty(active, seconds):
@@ -67,7 +72,11 @@ class WindowsCommandJob:
             ("AssignProcessToJobObject", [H, H], w.BOOL),
             ("QueryInformationJobObject", [H, ctypes.c_int, ptr, D, ptr], w.BOOL),
             ("TerminateJobObject", [H, w.UINT], w.BOOL),
+            ("TerminateProcess", [H, w.UINT], w.BOOL),
+            ("WaitForSingleObject", [H, D], D),
             ("OpenProcess", [D, w.BOOL, D], H),
+            ("IsProcessInJob", [H, H, ctypes.POINTER(w.BOOL)], w.BOOL),
+            ("QueryFullProcessImageNameW", [H, D, w.LPWSTR, ctypes.POINTER(D)], w.BOOL),
             ("CreateToolhelp32Snapshot", [D, D], H),
             ("Thread32First", [H, ctypes.POINTER(ThreadEntry)], w.BOOL),
             ("Thread32Next", [H, ctypes.POINTER(ThreadEntry)], w.BOOL),
@@ -83,8 +92,13 @@ class WindowsCommandJob:
         limits = ExtendedLimit()
         limits.basic.flags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
         if not k.SetInformationJobObject(self.handle, 9, ctypes.byref(limits), ctypes.sizeof(limits)):
-            self.close()
-            raise RuntimeError("Unable to enable command Job kill-on-close")
+            reason = "Unable to enable command Job kill-on-close"
+            try:
+                self.close()
+            except BaseException as error:
+                from release_package import safe_error
+                raise RuntimeError(f"{reason}; command Job close also failed: {safe_error(error)}") from error
+            raise RuntimeError(reason)
 
     def assign_and_resume(self, pid):
         k = self.k
@@ -122,20 +136,192 @@ class WindowsCommandJob:
         finally:
             k.CloseHandle(snapshot)
 
-    def active(self):
+    def active_count(self):
         info = self.Accounting()
         require(self.k.QueryInformationJobObject(self.handle, 1, ctypes.byref(info),
                                                   ctypes.sizeof(info), None),
                 "Unable to inspect owned command processes")
-        return info.active > 0
+        return info.active
+
+    def active(self):
+        return self.active_count() > 0
+
+    def basenames(self):
+        # Query only PIDs in this Job, and revalidate membership after opening
+        # a handle. A PID may exit/recycle during the snapshot. Names are
+        # optional diagnostic evidence, never the criterion for success.
+        capacity = 256
+        class Pids(ctypes.Structure):
+            _fields_ = [("assigned", w.DWORD), ("listed", w.DWORD),
+                        ("pids", ctypes.c_size_t * capacity)]
+        info = Pids()
+        if not self.k.QueryInformationJobObject(self.handle, 3, ctypes.byref(info),
+                                                ctypes.sizeof(info), None):
+            return ["unavailable"]
+        names = []
+        for pid in info.pids[:min(info.listed, capacity)]:
+            handle = self.k.OpenProcess(0x1000, False, pid)
+            if not handle:
+                continue
+            try:
+                owned = w.BOOL()
+                if not self.k.IsProcessInJob(handle, self.handle, ctypes.byref(owned)) or not owned.value:
+                    continue
+                buf = ctypes.create_unicode_buffer(32768)
+                size = w.DWORD(len(buf))
+                if self.k.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
+                    name = Path(buf.value).name
+                    if re.fullmatch(r"[A-Za-z0-9_. -]{1,100}", name):
+                        names.append(name)
+            finally:
+                self.k.CloseHandle(handle)
+        return sorted(set(names)) or ["unavailable"]
+
+    def _complete_pids(self):
+        # Unlike diagnostic basenames, this snapshot is a precondition for
+        # successful cleanup. Incomplete/truncated/changing lists fail closed.
+        capacity = 256
+        class Pids(ctypes.Structure):
+            _fields_ = [("assigned", w.DWORD), ("listed", w.DWORD),
+                        ("pids", ctypes.c_size_t * capacity)]
+        info = Pids()
+        require(self.k.QueryInformationJobObject(self.handle, 3, ctypes.byref(info),
+                                                ctypes.sizeof(info), None),
+                "Unable to enumerate command Job for MSVC helper cleanup")
+        require(info.assigned == info.listed <= capacity,
+                "Incomplete command Job process list")
+        pids = set(info.pids[:info.listed])
+        require(0 not in pids and len(pids) == info.listed == self.active_count(),
+                "Command Job process list changed")
+        return pids
+
+    def _owned_live(self, handle):
+        owned = w.BOOL()
+        require(self.k.IsProcessInJob(handle, self.handle, ctypes.byref(owned)) and owned.value,
+                "Unable to confirm MSVC helper belongs to command Job")
+        require(self.k.WaitForSingleObject(handle, 0) == 258,  # WAIT_TIMEOUT: still live
+                "Command Job process changed during MSVC helper verification")
+
+    def retire_msvc_helpers(self, verify):
+        """Only successful command's exclusively verified MSVC helpers may be retired."""
+        pids = self._complete_pids()
+        if not pids:
+            return True
+        handles = []
+        primary = None
+        verified = set()
+        verification_end = time.monotonic() + 30
+        try:
+            for pid in sorted(pids):
+                # Keep exact process handles open through proof and termination.
+                # QUERY_LIMITED_INFORMATION | SYNCHRONIZE | TERMINATE.
+                handle = self.k.OpenProcess(0x101001, False, pid)
+                require(handle, "Unable to open command Job process for verification")
+                handles.append(handle)
+                self._owned_live(handle)
+                buf = ctypes.create_unicode_buffer(32768)
+                size = w.DWORD(len(buf))
+                require(self.k.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)),
+                        "Unable to verify command Job executable")
+                if PureWindowsPath(buf.value).name.lower() != "vctip.exe":
+                    return False
+                if buf.value not in verified:
+                    require(time.monotonic() < verification_end, "MSVC helper source verification timed out")
+                    if not verify(buf.value):
+                        print("Command Job: MSVC helper source could not be verified", file=sys.stderr, flush=True)
+                        return False
+                    verified.add(buf.value)
+            require(time.monotonic() < verification_end, "MSVC helper source verification timed out")
+            # Validate the entire residual set before killing any helper.
+            require(self._complete_pids() == pids, "Command Job changed during MSVC helper verification")
+            for handle in handles:
+                self._owned_live(handle)
+            for handle in handles:
+                require(self.k.TerminateProcess(handle, 1), "Unable to terminate verified MSVC helper")
+            cleanup_end = time.monotonic() + 5
+            for handle in handles:
+                milliseconds = max(0, int((cleanup_end - time.monotonic()) * 1000))
+                require(self.k.WaitForSingleObject(handle, milliseconds) == 0,
+                        "MSVC helper termination was not confirmed")
+            require(not self.active(), "Live processes remain after MSVC helper cleanup")
+        except BaseException as error:
+            primary = error
+            raise
+        finally:
+            closed = [self.k.CloseHandle(handle) for handle in handles]
+            if not all(closed):
+                reason = "Unable to close verified MSVC helper process handles"
+                if primary is not None:
+                    from release_package import safe_error
+                    raise RuntimeError(f"{safe_error(primary)}; {reason}") from primary
+                raise RuntimeError(reason)
+        print(f"Command Job: verified and retired {len(handles)} MSVC vctip.exe helper(s); active=0",
+              file=sys.stderr, flush=True)
+        return True
 
     def terminate(self):
         require(self.k.TerminateJobObject(self.handle, 1), "Unable to terminate command Job")
 
     def close(self):
         if self.handle:
-            self.k.CloseHandle(self.handle)
-            self.handle = None
+            handle, self.handle = self.handle, None
+            require(self.k.CloseHandle(handle), "Unable to close command Job handle")
+
+
+def wait_windows_drain(job, code, *, seconds=WINDOWS_DRAIN_SECONDS, label="command"):
+    """Observe the exact command Job; never treat query failure as empty."""
+    label = label if re.fullmatch(r"[A-Za-z0-9_. -]{1,100}", label) else "command"
+    began = time.monotonic()
+    old_boundary_logged = False
+    first = True
+    while True:
+        try:
+            count = job.active_count()
+        except BaseException:
+            print(f"Command Job {label}: exit={code}, waited={time.monotonic() - began:.3f}s, active=unavailable",
+                  file=sys.stderr, flush=True)
+            raise
+        elapsed = time.monotonic() - began
+        final = count == 0 or elapsed >= seconds
+        old_boundary = elapsed >= 1 and not old_boundary_logged
+        if first or old_boundary or final:
+            stage = "final" if final else "leader-exit" if first else "old-one-second-boundary"
+            names = job.basenames() if count else []
+            print(f"Command Job {label} {stage}: exit={code}, waited={elapsed:.3f}s, "
+                  f"active={count}, names={', '.join(names) or 'none'}", file=sys.stderr, flush=True)
+            first = False
+            old_boundary_logged |= old_boundary
+        if final:
+            return count == 0
+        time.sleep(min(0.05, max(0, seconds - elapsed)))
+
+
+def _reap_while_running(primary_pid):
+    """Reap adopted direct children only; Popen exclusively owns its PID."""
+    owner = os.getpid()
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdecimal() or int(entry.name) == primary_pid:
+            continue
+        try:
+            fields = (entry / "stat").read_text().rsplit(")", 1)[1].split()
+            if int(fields[1]) == owner and fields[0] == "Z":
+                os.waitpid(int(entry.name), os.WNOHANG)
+        except (FileNotFoundError, ProcessLookupError, PermissionError, ChildProcessError):
+            continue
+
+
+def _wait_primary(proc, timeout):
+    import subprocess
+    end = time.monotonic() + timeout
+    while True:
+        code = proc.poll()
+        if code is not None:
+            return code
+        _reap_while_running(proc.pid)
+        remaining = end - time.monotonic()
+        if remaining <= 0:
+            raise subprocess.TimeoutExpired(proc.args, timeout)
+        time.sleep(min(0.05, remaining))
 
 
 def _reap_adopted():
@@ -149,14 +335,18 @@ def _reap_adopted():
             return True
 
 
-def _terminate_adopted():
+def _terminate_adopted(primary=None):
     # The dedicated subreaper's children cannot be reaped by outsiders.
     # pidfds keep the signal target tied to the exact observed child, even
     # if its PID would otherwise be recycled after exit. Reaping and killing
     # repeated generations handles setsid(), process_group(0), and double fork.
     end = time.monotonic() + 8
     owner = os.getpid()
-    while _reap_adopted():
+    while True:
+        if primary is not None and primary.poll() is None:
+            _reap_while_running(primary.pid)
+        elif not _reap_adopted():
+            return
         if time.monotonic() >= end:
             raise RuntimeError("Owned descendant tree cleanup timed out")
         for entry in Path("/proc").iterdir():
@@ -189,6 +379,7 @@ def _linux_supervisor(args, timeout, control_fd):
 
     report = {"kind": "error", "reason": "Linux command supervisor failed"}
     owned = False
+    proc = None
 
     def interrupt(_signum, _frame):
         raise KeyboardInterrupt()
@@ -202,7 +393,7 @@ def _linux_supervisor(args, timeout, control_fd):
         require(libc.prctl(36, 1, 0, 0, 0) == 0, "Linux child-subreaper ownership unavailable")
         owned = True
         proc = subprocess.Popen(args, start_new_session=True, close_fds=True)
-        code = proc.wait(timeout=timeout)
+        code = _wait_primary(proc, timeout)
         if code:
             report = {"kind": "nonzero", "code": code, "reason": f"Command exited with code {code}"}
         elif wait_empty(_reap_adopted, 1):
@@ -220,12 +411,34 @@ def _linux_supervisor(args, timeout, control_fd):
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
         if owned:
             try:
-                _terminate_adopted()
+                _terminate_adopted(proc)
             except BaseException as error:
                 report = {"kind": "error", "reason": report.get("reason", "Command ended") +
                           "; process-tree cleanup also failed: " + safe_error(error)}
+                report["cleanup_ok"] = False
+        report.setdefault("cleanup_ok", True)
         with os.fdopen(control_fd, "w", encoding="utf-8") as stream:
             json.dump(report, stream)
+
+
+def _validate_supervisor_status(result):
+    """Validate private status for normal and interrupted command paths."""
+    require(isinstance(result, dict) and type(result.get("cleanup_ok")) is bool,
+            "Missing Linux supervisor cleanup evidence")
+    kind = result.get("kind")
+    require(kind in ("success", "nonzero", "timeout", "residual", "error"),
+            "Invalid Linux supervisor status")
+    fields = {"kind", "cleanup_ok"} if kind == "success" else {"kind", "cleanup_ok", "reason"}
+    if kind == "nonzero":
+        fields.add("code")
+        require(type(result.get("code")) is int and result["code"] != 0,
+                "Invalid Linux supervisor exit code")
+    require(set(result) == fields, "Incomplete Linux supervisor status")
+    if kind != "success":
+        require(isinstance(result["reason"], str) and bool(result["reason"].strip()),
+                "Missing Linux supervisor failure reason")
+    require(result["cleanup_ok"] or kind == "error", "Inconsistent Linux supervisor cleanup result")
+    return result
 
 
 def run_linux_command(args, cwd, env, *, capture, timeout):
@@ -257,19 +470,28 @@ def run_linux_command(args, cwd, env, *, capture, timeout):
                 if supervisor.poll() is None:
                     supervisor.terminate()
                 supervisor.communicate(timeout=12)
+                require(supervisor.returncode == 0, "Linux command supervisor exited without cleanup evidence")
+                with os.fdopen(read_fd, "r", encoding="utf-8") as stream:
+                    read_fd = None
+                    interrupted = _validate_supervisor_status(json.load(stream))
+                require(interrupted["cleanup_ok"], "Owned descendant cleanup unsuccessful")
             except BaseException:
                 # The supervisor attempted a bounded owned-tree cleanup.
                 # Never signal arbitrary system-wide descendants by name.
-                if supervisor.poll() is None:
-                    supervisor.kill()
-                    supervisor.wait(timeout=5)
-                raise RuntimeError(f"{safe_error(error)}; process-tree cleanup also failed") from error
+                fallback = ""
+                try:
+                    if supervisor.poll() is None:
+                        supervisor.kill()
+                        supervisor.wait(timeout=5)
+                except BaseException as secondary:
+                    fallback = f"; supervisor force cleanup also failed: {safe_error(secondary)}"
+                raise RuntimeError(f"{safe_error(error)}; process-tree cleanup also failed{fallback}") from error
             raise
         require(supervisor.returncode == 0, "Linux command supervisor exited without cleanup evidence")
         with os.fdopen(read_fd, "r", encoding="utf-8") as stream:
             read_fd = None
-            result = json.load(stream)
-        kind = result.get("kind")
+            result = _validate_supervisor_status(json.load(stream))
+        kind = result["kind"]
         if kind == "success":
             return output
         if kind == "nonzero":

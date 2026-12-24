@@ -14,8 +14,9 @@ import subprocess
 import tempfile
 import unittest
 import sys
-from unittest.mock import patch
-from release_process import group_alive
+from unittest.mock import patch, MagicMock
+from release_process import group_alive, wait_windows_drain, WINDOWS_DRAIN_SECONDS
+import release_process as processes
 
 sys.dont_write_bytecode = True
 
@@ -386,10 +387,370 @@ class ReleaseTests(unittest.TestCase):
                 self.assertEqual(ra.version_line(["tool"]), value)
 
 
+    def test_windows_simultaneous_command_cleanup_capture_failures(self):
+        private = OSError(errno.EIO, "synthetic I/O", str(self.root / "private.txt"))
+        proc = MagicMock()
+        proc.wait.return_value = 63
+        job = MagicMock()
+        job.assigned = True
+        job.active.side_effect = RuntimeError("synthetic cleanup fault")
+        for operation in ("seek", "read"):
+            captured = MagicMock()
+            getattr(captured, operation).side_effect = private
+            captured.close.side_effect = private
+            with self.subTest(operation=operation), patch.object(build, "WindowsCommandJob", return_value=job), \
+                    patch.object(subprocess, "Popen", return_value=proc), \
+                    patch.object(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200, create=True):
+                with self.assertRaises(RuntimeError) as result:
+                    build._run_windows_capture(["fixture"], self.root, {}, captured=captured, timeout=1)
+            reason = str(result.exception)
+            for marker in ("code 63", "process-tree cleanup also failed", "capture read also failed",
+                           "capture file close also failed"):
+                self.assertIn(marker, reason)
+            self.assertNotIn(str(self.root), reason)
+            captured.close.assert_called_once()
+            job.close.assert_called()
+        for error, marker in ((None, "Capture file close failed"), (RuntimeError("original failure"), "original failure; capture file close also failed")):
+            captured = MagicMock()
+            captured.close.side_effect = private
+            with patch.object(build, "_run_windows", side_effect=error, return_value="output"):
+                with self.assertRaisesRegex(RuntimeError, marker):
+                    build._run_windows_capture(["fixture"], self.root, {}, captured=captured, timeout=1)
+        job.active.side_effect = None
+        proc.wait.return_value = 0
+        captured = MagicMock()
+        captured.read.side_effect = private
+        with patch.object(build, "WindowsCommandJob", return_value=job), \
+                patch.object(subprocess, "Popen", return_value=proc), \
+                patch.object(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200, create=True), \
+                patch.object(build, "wait_windows_drain", return_value=True):
+            with self.assertRaisesRegex(RuntimeError, "Capture read failed"):
+                build._run_windows_capture(["fixture"], self.root, {}, captured=captured, timeout=1)
+        captured.close.assert_called_once()
+
+    def test_windows_job_setup_and_close_failure_preserve_both(self):
+        kernel = MagicMock()
+        kernel.CreateJobObjectW.return_value = 123
+        kernel.SetInformationJobObject.return_value = False
+        kernel.CloseHandle.return_value = False
+        with patch.object(ctypes, "WinDLL", return_value=kernel, create=True):
+            with self.assertRaisesRegex(RuntimeError, "enable command Job kill-on-close.*Job close also failed"):
+                processes.WindowsCommandJob()
+        kernel.CloseHandle.assert_called_once_with(123)
+
+    def test_linux_interrupt_requires_valid_cleanup_evidence_and_preserves_timeout(self):
+        timeout = subprocess.TimeoutExpired(["fixture"], 1)
+        invalid = ({}, {"kind": "unknown", "cleanup_ok": True},
+                   {"kind": "success"}, {"kind": "success", "cleanup_ok": False},
+                   {"kind": "error", "cleanup_ok": True},
+                   {"kind": "nonzero", "cleanup_ok": True, "code": True, "reason": "invalid"},
+                   {"kind": "error", "cleanup_ok": False, "reason": "cleanup also failed"})
+        valid = ({"kind": "success", "cleanup_ok": True},
+                 {"kind": "error", "cleanup_ok": True, "reason": "Command interrupted"},
+                 {"kind": "nonzero", "cleanup_ok": True, "code": 23, "reason": "Command exited with code 23"})
+        for result in (*invalid, *valid, b"{bad json"):
+            fake = MagicMock()
+            fake.poll.return_value = 0
+            fake.returncode = 0
+            fake.communicate.side_effect = [timeout, ("", None)]
+            def spawn(*args, **kwargs):
+                raw = result if isinstance(result, bytes) else json.dumps(result).encode()
+                os.write(kwargs["pass_fds"][0], raw)
+                return fake
+            with self.subTest(result=result), patch.object(subprocess, "Popen", side_effect=spawn):
+                if result in valid:
+                    with self.assertRaises(subprocess.TimeoutExpired):
+                        processes.run_linux_command(["fixture"], self.root, {}, capture=True, timeout=1)
+                else:
+                    with self.assertRaisesRegex(RuntimeError, "Command timed out; process-tree cleanup also failed"):
+                        processes.run_linux_command(["fixture"], self.root, {}, capture=True, timeout=1)
+        for operation in ("kill", "wait"):
+            fake = MagicMock()
+            fake.poll.return_value = None
+            fake.communicate.side_effect = [timeout, RuntimeError("synthetic cleanup failure")]
+            getattr(fake, operation).side_effect = OSError(errno.EIO, "private", str(self.root))
+            with self.subTest(operation=operation), patch.object(subprocess, "Popen", return_value=fake):
+                with self.assertRaises(RuntimeError) as result:
+                    processes.run_linux_command(["fixture"], self.root, {}, capture=True, timeout=1)
+            self.assertIn("Command timed out; process-tree cleanup also failed", str(result.exception))
+            self.assertIn("supervisor force cleanup also failed", str(result.exception))
+            self.assertNotIn(str(self.root), str(result.exception))
+
+    def test_windows_drain_deadline_and_query_failure(self):
+        # Deterministic monotonic clock; Win32 native exercise remains separate.
+        from contextlib import redirect_stderr
+        from io import StringIO
+        class Job:
+            def __init__(self, until):
+                self.until = until
+            def active_count(self):
+                return int(clock[0] < self.until)
+            def basenames(self):
+                return ["fixture.exe"]
+        for exit_at, limit, expected in ((0, 5, True), (1.5, 5, True), (4.9, 5, True), (5.1, 5, False)):
+            clock = [0.0]
+            log = StringIO()
+            with self.subTest(exit_at=exit_at), patch("release_process.time.monotonic", side_effect=lambda: clock[0]), \
+                    patch("release_process.time.sleep", side_effect=lambda dt: clock.__setitem__(0, clock[0] + dt)), redirect_stderr(log):
+                self.assertEqual(wait_windows_drain(Job(exit_at), 0, seconds=limit), expected)
+            self.assertLessEqual(clock[0], limit + .001)
+            if exit_at == 0:
+                self.assertEqual(clock[0], 0)
+            else:
+                self.assertIn("fixture.exe", log.getvalue())
+            self.assertIn("final", log.getvalue())
+        class Broken(Job):
+            def active_count(self):
+                raise ValueError("Unable to inspect owned command processes")
+        with self.assertRaisesRegex(ValueError, "Unable to inspect"):
+            wait_windows_drain(Broken(0), 0)
+
+    def test_msvc_helper_source_requires_exact_installed_layout(self):
+        root = r"C:\Program Files\Microsoft Visual Studio\2022\Enterprise"
+        image = root + r"\VC\Tools\MSVC\14.44.35207\bin\Hostx64\x64\vctip.exe"
+        self.assertTrue(build._installed_msvc_helper(image, [root]))
+        self.assertTrue(build._installed_msvc_helper(image.upper(), [root]))
+        for candidate in (
+            r"C:\temporary\vctip.exe", image.replace("Enterprise", "Enterprise-other"),
+            image.replace("MSVC", "other"), image.replace("14.44.35207", "fake"),
+            image.replace(r"\x64\vctip", r"\x86\vctip"), image.replace("vctip", "other"),
+            image.replace(r"\bin", r"\nested\bin"), image.replace(r"\bin", r"\..\bin"),
+        ):
+            with self.subTest(candidate=candidate):
+                self.assertFalse(build._installed_msvc_helper(candidate, [root]))
+        self.assertFalse(build._installed_msvc_helper(image, []))
+
+    def test_msvc_helper_verifier_response_and_strict_subprocess(self):
+        from pathlib import PureWindowsPath
+        class WinPath(PureWindowsPath):
+            def resolve(self, strict=False):
+                return self
+        root = r"C:\Program Files\Microsoft Visual Studio\2022\Enterprise"
+        candidate = root + r"\VC\Tools\MSVC\14.44.35207\bin\Hostx64\x64\vctip.exe"
+        kernel = MagicMock()
+        def system_dir(buffer, _):
+            buffer.value = r"C:\Windows\System32"
+            return len(buffer.value)
+        kernel.GetSystemDirectoryW.side_effect = system_dir
+        for output, expected in (
+            (json.dumps({"microsoft": True, "installations": [root]}), True),
+            (json.dumps({"microsoft": True, "installations": []}), False),
+            (json.dumps({"microsoft": False, "installations": [root]}), False),
+            (json.dumps({"microsoft": 1, "installations": [root]}), False),
+            (json.dumps({"microsoft": True, "installations": root}), False),
+            (json.dumps({"microsoft": True, "installations": [123]}), False),
+            (json.dumps({"microsoft": True, "installations": [r"C:\other"]}), False),
+            ("{}", False), ("null", False), ("[]", False), ("not JSON", False),
+            (subprocess.TimeoutExpired(["verifier"], 30), False),
+        ):
+            with self.subTest(output=output):
+                def verify(args, cwd, env, *, captured, timeout, allow_msvc_cleanup):
+                    captured.close()
+                    self.assertEqual(args[0], r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe")
+                    self.assertEqual(args[1:5], ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command"])
+                    self.assertEqual(
+                        {key: value for key, value in env.items()
+                         if key.upper() in {"CODELEARN_RELEASE_HELPER_IMAGE", "PSMODULEPATH"}},
+                        {"CODELEARN_RELEASE_HELPER_IMAGE": candidate,
+                         "PSMODULEPATH": r"C:\Windows\System32\WindowsPowerShell\v1.0\Modules"})
+                    reset = r"$env:PSModulePath = $PSHOME + '\Modules'"
+                    self.assertIn(reset, args[5])
+                    self.assertLess(args[5].index(reset), args[5].index("Import-Module"))
+                    self.assertEqual(str(cwd), r"C:\Windows\System32\WindowsPowerShell\v1.0")
+                    self.assertFalse(allow_msvc_cleanup)
+                    self.assertEqual(timeout, 30)
+                    if isinstance(output, BaseException):
+                        raise output
+                    return output
+                with patch.dict(os.environ, {"PSMODULEPATH": r"C:\UserControlled\Modules",
+                                             "PSModulePath": r"C:\Other\Modules",
+                                             "CODELEARN_RELEASE_HELPER_IMAGE": r"C:\Other\vctip.exe",
+                                             "codelearn_release_helper_image": r"C:\Fake\vctip.exe"}), \
+                        patch.object(build, "Path", WinPath), \
+                        patch.object(ctypes, "WinDLL", return_value=kernel, create=True), \
+                        patch.object(build, "_run_windows_capture", side_effect=verify):
+                    self.assertEqual(build._verify_msvc_helper(candidate), expected)
+
+    def test_msvc_helper_retirement_owns_complete_verified_set(self):
+        genuine = r"C:\installed\VC\Tools\MSVC\14.44.35207\bin\Hostx64\x64\vctip.exe"
+        other = r"C:\temporary\vctip.exe"
+        unknown = r"C:\temporary\unknown.exe"
+        cases = (
+            ("single", {11: genuine}, None),
+            ("multiple", {11: genuine, 12: genuine}, None),
+            ("same-name", {11: other}, None),
+            ("mixed", {11: genuine, 12: unknown}, None),
+            ("mixed-name", {11: genuine, 12: other}, None),
+            ("snapshot", {11: genuine}, "snapshot"),
+            ("truncated", {11: genuine}, "truncated"),
+            ("unowned", {11: genuine}, "unowned"),
+            ("inaccessible", {11: genuine}, "open"),
+            ("image", {11: genuine}, "image"),
+            ("exited", {11: genuine}, "exited"),
+            ("changed", {11: genuine}, "changed"),
+            ("terminate", {11: genuine}, "terminate"),
+            ("wait", {11: genuine}, "wait"),
+            ("new-child", {11: genuine}, "new-child"),
+            ("close", {11: genuine}, "close"),
+            ("double-fault", {11: genuine}, "double-fault"),
+        )
+        for name, images, fault in cases:
+            with self.subTest(name=name):
+                kernel = MagicMock()
+                alive = set(images)
+                unrelated = {99}
+                snapshots = [0]
+                job = object.__new__(processes.WindowsCommandJob)
+                job.k, job.handle = kernel, 1234
+                job.active_count = lambda: len(alive)
+                def query(job_handle, kind, info, *_):
+                    self.assertEqual((job_handle, kind), (1234, 3))
+                    snapshots[0] += 1
+                    if fault == "snapshot":
+                        return False
+                    if fault == "changed" and snapshots[0] == 2:
+                        alive.add(33)
+                    listing = sorted(alive)
+                    info._obj.assigned = len(listing) + int(fault == "truncated")
+                    info._obj.listed = len(listing)
+                    for i, pid in enumerate(listing):
+                        info._obj.pids[i] = pid
+                    return True
+                def membership(handle, job_handle, owned):
+                    self.assertEqual(job_handle, 1234)
+                    owned._obj.value = handle in alive and fault != "unowned"
+                    return True
+                def image(handle, _, buffer, size):
+                    if fault in {"image", "double-fault"}:
+                        return False
+                    buffer.value = images[handle]
+                    return True
+                def wait(handle, milliseconds):
+                    if fault == "exited" and not milliseconds:
+                        return 0
+                    if fault == "wait" and milliseconds:
+                        return 258
+                    return 258 if handle in alive else 0
+                def terminate(handle, _):
+                    self.assertIn(handle, alive)
+                    self.assertNotIn(handle, unrelated)
+                    if fault == "terminate":
+                        return False
+                    alive.remove(handle)
+                    if fault == "new-child":
+                        alive.add(44)
+                    return True
+                kernel.QueryInformationJobObject.side_effect = query
+                kernel.OpenProcess.side_effect = lambda access, inherit, pid: 0 if fault == "open" else pid
+                kernel.IsProcessInJob.side_effect = membership
+                kernel.QueryFullProcessImageNameW.side_effect = image
+                kernel.WaitForSingleObject.side_effect = wait
+                kernel.TerminateProcess.side_effect = terminate
+                kernel.CloseHandle.return_value = fault not in {"close", "double-fault"}
+                verify = MagicMock(side_effect=lambda path: path == genuine)
+                if fault:
+                    with self.assertRaises((ValueError, RuntimeError)) as result:
+                        job.retire_msvc_helpers(verify)
+                    if fault == "double-fault":
+                        self.assertIn("Unable to verify command Job executable", str(result.exception))
+                        self.assertIn("close verified MSVC helper", str(result.exception))
+                else:
+                    expected = name in {"single", "multiple"}
+                    self.assertEqual(job.retire_msvc_helpers(verify), expected)
+                    if expected:
+                        self.assertFalse(alive)
+                        self.assertEqual(kernel.TerminateProcess.call_count, len(images))
+                        verify.assert_called_once_with(genuine)
+                    else:
+                        kernel.TerminateProcess.assert_not_called()
+                if name in {"same-name", "mixed", "mixed-name"} or fault in {
+                    "snapshot", "truncated", "unowned", "open", "image", "exited", "changed", "double-fault"
+                }:
+                    kernel.TerminateProcess.assert_not_called()
+                self.assertEqual(unrelated, {99})
+                for call in kernel.TerminateProcess.call_args_list:
+                    self.assertIn(call.args[0], images)
+
+    def test_msvc_helper_cleanup_applies_only_to_successful_shared_command(self):
+        for args in (["cargo", "clippy"], ["cargo", "test"],
+                     ["cargo", "build"], ["npm.cmd", "run", "tauri", "--", "build"]):
+            for code, drained, allowed, retired, expected in (
+                (0, False, True, True, "success"),
+                (0, True, True, True, "success"),
+                (0, False, True, False, "residue"),
+                (0, False, False, True, "residue"),
+                (23, False, True, True, "nonzero"),
+            ):
+                with self.subTest(command=args, code=code, drained=drained, allowed=allowed, retired=retired):
+                    proc, job = MagicMock(), MagicMock()
+                    proc.wait.return_value = code
+                    job.active.return_value = False
+                    job.retire_msvc_helpers.return_value = retired
+                    with patch.object(build, "WindowsCommandJob", return_value=job), \
+                            patch.object(subprocess, "Popen", return_value=proc), \
+                            patch.object(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200, create=True), \
+                            patch.object(build, "wait_windows_drain", return_value=drained):
+                        def command():
+                            return build._run_windows_capture(args, self.root, {}, captured=None, timeout=1,
+                                                              allow_msvc_cleanup=allowed)
+                        if expected == "success":
+                            command()
+                        elif expected == "residue":
+                            with self.assertRaisesRegex(ValueError, "left live descendants"):
+                                command()
+                        else:
+                            with self.assertRaises(subprocess.CalledProcessError) as result:
+                                command()
+                            self.assertEqual(result.exception.returncode, code)
+                        if code == 0 and not drained and allowed:
+                            job.retire_msvc_helpers.assert_called_once_with(build._verify_msvc_helper)
+                        else:
+                            job.retire_msvc_helpers.assert_not_called()
+
+    if os.name == "nt":
+        def test_windows_natural_drain_with_inherited_capture(self):
+            script = ("import subprocess,sys; "
+                      "subprocess.Popen([sys.executable,'-c','import time;time.sleep(1.5);print(42)']); "
+                      "print(17,flush=True)")
+            for capture in (True, False):
+                with self.subTest(capture=capture):
+                    start = time.monotonic()
+                    result = build.run([sys.executable, "-c", script], cwd=self.root, capture=capture, timeout=10)
+                    self.assertGreater(time.monotonic() - start, 1)
+                    if capture:
+                        self.assertEqual(result.splitlines(), ["17", "42"])
+
+        def test_windows_same_name_other_source_and_unrelated_process(self):
+            # Real Windows process/API negative control. ping targets loopback
+            # only, and the signed Microsoft binary is not an MSVC helper.
+            fake = self.root / "vctip.exe"
+            shutil.copyfile(Path(os.environ["SystemRoot"]) / "System32/ping.exe", fake)
+            args = [str(fake), "-t", "127.0.0.1"]
+            unrelated = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                script = ("import subprocess,sys,time; "
+                          "p=subprocess.Popen(sys.argv[1:],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL); "
+                          "time.sleep(.3); assert p.poll() is None")
+                with self.assertRaisesRegex(ValueError, "left live descendants"):
+                    build.run([sys.executable, "-c", script, *args], cwd=self.root, timeout=10)
+                self.assertIsNone(unrelated.poll(), "Unrelated same-name Windows process was terminated")
+            finally:
+                if unrelated.poll() is None:
+                    unrelated.terminate()
+                unrelated.wait(timeout=5)
+
+        def test_windows_nonzero_exit_with_live_descendant(self):
+            script = ("import subprocess,sys; "
+                      "subprocess.Popen([sys.executable,'-c','import time;time.sleep(20)']); "
+                      "sys.exit(23)")
+            with self.assertRaises(subprocess.CalledProcessError) as error:
+                build.run([sys.executable, "-c", script], cwd=self.root, capture=True, timeout=10)
+            self.assertEqual(error.exception.returncode, 23)
+
     def test_successful_parent_with_live_child_is_not_success(self):
         marker = self.root / "child.pid"
         script = ("import subprocess,sys,pathlib; "
-                  "child=subprocess.Popen([sys.executable,'-c','import time;time.sleep(15)']); "
+                  "child=subprocess.Popen([sys.executable,'-c','import time;time.sleep(30)']); "
                   "pathlib.Path(sys.argv[1]).write_text(str(child.pid))")
         with self.assertRaisesRegex(ValueError, "left live descendants"):
             build.run([sys.executable, "-c", script, str(marker)], cwd=self.root, timeout=10)
@@ -416,6 +777,37 @@ class ReleaseTests(unittest.TestCase):
                 pass
 
     if sys.platform == "linux":
+        def test_linux_reap_adopted_before_primary_finishes(self):
+            # The primary must see the adopted orphan disappear while still
+            # running, without stealing its own child's Popen exit status.
+            inner = ("import subprocess,sys; "
+                     "child=subprocess.Popen([sys.executable,'-c','import time;time.sleep(.15)'],"
+                     "stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True); "
+                     "print(child.pid,flush=True)")
+            primary = """import os,sys,subprocess,time,pathlib,signal
+orphan=int(subprocess.check_output([sys.executable,"-c",sys.argv[1]],text=True))
+live=subprocess.Popen([sys.executable,"-c","import time,sys;time.sleep(.8);sys.exit(17)"])
+start=time.monotonic()
+while pathlib.Path(f"/proc/{orphan}").exists() and time.monotonic()-start<2:
+    time.sleep(.02)
+assert not pathlib.Path(f"/proc/{orphan}").exists(), "adopted orphan unreaped while primary active"
+assert live.poll() is None, "live primary-owned child was disturbed"
+assert live.wait()==17
+print("orphan reaped before main exit",flush=True)
+if sys.argv[2]=="signal": os.kill(os.getpid(),signal.SIGTERM)
+sys.exit(int(sys.argv[2]))
+"""
+            for outcome in ("0", "23", "signal"):
+                with self.subTest(outcome=outcome):
+                    args = [sys.executable, "-c", primary, inner, outcome]
+                    if outcome == "0":
+                        self.assertIn("orphan reaped before main exit", build.run(args, cwd=self.root, capture=True, timeout=5))
+                    else:
+                        with self.assertRaises(subprocess.CalledProcessError) as error:
+                            build.run(args, cwd=self.root, capture=True, timeout=5)
+                        self.assertEqual(error.exception.returncode, -signal.SIGTERM if outcome == "signal" else 23)
+                        self.assertIn("orphan reaped before main exit", error.exception.output)
+
         def test_linux_subreaper_owns_cross_session_descendants(self):
             unrelated = subprocess.Popen([sys.executable, "-c", "import time;time.sleep(30)"],
                                          start_new_session=True)
