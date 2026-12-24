@@ -258,6 +258,58 @@ int main(void) {
 <h2 id="09-editing-and-saving-files">09. Editing and Saving Files</h2>
 <p>Select a file tab to edit a UTF-8 source or header in the Monaco editor. Use Ctrl+F to find text. Selecting a file for editing does not change compile sources. Each tab retains its unsaved buffer.</p>
 <p><strong>Save</strong> saves all modified tabs in the open unit. <strong>Reload file</strong> reloads the selected file after handling its unsaved edits. If the disk content was changed externally, Save reports the conflict; your unsaved buffer remains available. Back up your changes before using Reload and compare against the external file. A save can partially succeed across multiple tabs; check each affected file and correct the cause before retrying. Save, Discard and Cancel protect unsaved work before leaving the unit. Discard means losing the affected unsaved changes; Cancel retains them.</p>
+<p>The workbench supports these fixed shortcuts. The second line of each corresponding button shows the shortcut; it follows the same availability as clicking the button.</p>
+<table>
+<thead>
+<tr>
+<th>Operation</th>
+<th>Shortcut</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Save modified files</td>
+<td>Ctrl + S</td>
+</tr>
+<tr>
+<td>Build</td>
+<td>Ctrl + Shift + B</td>
+</tr>
+<tr>
+<td>Run</td>
+<td>Ctrl + F5</td>
+</tr>
+<tr>
+<td>Start Debug / Continue when paused</td>
+<td>F5</td>
+</tr>
+<tr>
+<td>Step into</td>
+<td>F11</td>
+</tr>
+<tr>
+<td>Step over</td>
+<td>F10</td>
+</tr>
+<tr>
+<td>Step out</td>
+<td>Shift + F11</td>
+</tr>
+<tr>
+<td>Pause while debugging</td>
+<td>F6</td>
+</tr>
+<tr>
+<td>Stop Run / Debug</td>
+<td>Shift + F5</td>
+</tr>
+<tr>
+<td>Toggle breakpoint on the cursor line</td>
+<td>F9</td>
+</tr>
+</tbody>
+</table>
+<p>Shortcuts work in the focused application workbench, including while editing code. F9 requires text focus in the current editor, not the Find field or another input. Commands unavailable in the current state, repeated keydown events, IME composition and open confirmation dialogs do not trigger operations. The separate Help window does not operate the workbench. Regular editing shortcuts such as Ctrl+C, Ctrl+V, Ctrl+Z and Ctrl+F remain available.</p>
 <p>During Run the editor is read-only. Editing during Debug requests Stop and retains the edit while cleanup completes. Do not assume stopping reverses the program's effects.</p>
 <h2 id="10-compile-sources-and-build">10. Compile Sources and Build</h2>
 <p>A course exercise has predefined sources. For Calculator in <strong>Projects → Compile sources</strong>, choose <code>main.c</code> as <strong>Main C file</strong>, <code>calculator.c</code> in <strong>Additional C files</strong>, and the project root in <strong>Include folders</strong>. The header is included, not compiled as a separate translation unit. Select Build; the application saves modified files, invokes GCC, and reports success or failure. On success, Run should print <code>5</code>; if you omit the implementation source, a linker error is expected. Restore it and build again.</p>
@@ -270,9 +322,9 @@ int main(void) {
 <p>Run: <code>Sum: 30</code>, exit code 0. Try <code>abc</code> instead; <code>Invalid input</code>, exit code 1. The output and standard error are shown separately after completion; an exit code other than zero is a program result, not necessarily an application error.</p>
 <p>Only one Run/Debug session is allowed. Run limits execution to 30 seconds and combined stdout/stderr to 25 MiB. <strong>Stop</strong> requests termination; wait for the final status and cleanup. Runtime working files may disappear when a compilation is discarded; the app has no runtime input-file picker. The program has ordinary OS access. Stop and timeout do not undo writes or other side effects.</p>
 <h2 id="12-debugging-and-inspecting-variables">12. Debugging and Inspecting Variables</h2>
-<p>Select a valid GCC and GDB. Open chapter <strong>16｜系統化除錯</strong>. With the original file Run prints <code>Observed total: 15</code>. Click beside a line number in <code>total_values</code> to set a breakpoint (for example, at the accumulation), then select <strong>Debug</strong>. The debugger first pauses at <code>main</code>. <strong>Continue</strong> reaches the breakpoint. <strong>Step into</strong> enters a called function, <strong>Step over</strong> advances without stepping into a call, <strong>Step out</strong> returns to the caller, and <strong>Pause</strong> requests a stop while running. Click the glyph margin to remove/change breakpoints while paused.</p>
+<p>Select a valid GCC and GDB. Open chapter <strong>16｜系統化除錯</strong>. With the original file Run prints <code>Observed total: 15</code>. Click beside a line number in <code>total_values</code> or place the cursor on that line and press F9 to set a breakpoint (for example, at the accumulation), then select <strong>Debug</strong> or press F5. The debugger first pauses at <code>main</code>. <strong>Continue</strong> (F5 while paused) reaches the breakpoint. <strong>Step into</strong> enters a called function, <strong>Step over</strong> advances without stepping into a call, <strong>Step out</strong> returns to the caller, and <strong>Pause</strong> requests a stop while running. Click the glyph margin or press F9 on the cursor line to remove/change breakpoints while paused. F5 starts a new debug session after the previous one ends; while running or handling a debug command, it does not start another one.</p>
 <p>At <code>total += values[i] + 1;</code>, observe <code>i</code> and <code>total</code> in <strong>Variables</strong>. Step past the statement at the matching observation point on each iteration. The values 2, 4, 6 cause totals 3, 8, 15. <strong>Call stack</strong> lists available frames; choose one to see its variables, arguments and source when available. A value may be unavailable outside its scope; this does not mean zero.</p>
-<p>Stop and wait for cleanup. Remove the extra <code>+ 1</code> from your working copy (not the original course). Save and Run; the corrected sums are 2, 6, 12 and final output <code>Observed total: 12</code>, exit code 0. Use <strong>Program output</strong> and <strong>Debugger messages</strong> to distinguish program data and debugger diagnostics. If GDB cannot start, inspect its selected path and technical details; do not keep retrying an invalid debugger. Editing during Debug stops the session and retains the edit.</p>
+<p>Stop (Shift + F5) and wait for cleanup. Remove the extra <code>+ 1</code> from your working copy (not the original course). Save and Run; the corrected sums are 2, 6, 12 and final output <code>Observed total: 12</code>, exit code 0. Use <strong>Program output</strong> and <strong>Debugger messages</strong> to distinguish program data and debugger diagnostics. If GDB cannot start, inspect its selected path and technical details; do not keep retrying an invalid debugger. Editing during Debug stops the session and retains the edit.</p>
 <h2 id="13-workspace-and-temporary-files">13. Workspace and Temporary Files</h2>
 <p>In <strong>Settings → Workspace and temporary files</strong>, view the resolved paths. The default learning data folder is <code>LearningWorkspace</code> under the platform application data directory (Windows normally Roaming AppData, Linux normally XDG data home, within the application identifier); <code>CodeLearnTemp</code> is under the application cache directory (Windows Local AppData, Linux XDG cache home). Use the displayed resolved values, as platform settings can redirect these locations. Workspace contains catalog, original imported copies and student/project copies; Temp stores compile artifacts and runtime temporary work. Settings are separate in the application configuration directory.</p>
 <p>Use <strong>Browse</strong> or enter an absolute workspace/temporary folder. <strong>Use default</strong> stages the default; <strong>Apply folders</strong> actually changes settings. The two roots cannot overlap or alias each other. Save/discard/cancel any open edits before applying. Changing roots does not copy, move or clear the old data; change back to access it. Tool and appearance selections are independent. Resolve invalid paths rather than assuming an automatic fallback.</p>

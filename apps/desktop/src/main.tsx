@@ -14,7 +14,7 @@ import './styles.css'
 
 type Choice = 'save' | 'discard' | 'cancel' | 'confirm'
 type Question = { kind: 'save' | 'cleanup' | 'reset' | 'removal-close'; text: MessageKey } | { kind: 'remove'; text: MessageKey; item: RemovalItem; missing: boolean }
-type Session = { id: string; kind: 'run' | 'debug'; done: Promise<void>; stopTask: Promise<void> | null; submitted: boolean; settled: boolean; stopRequested: boolean; failure?: { key: MessageKey; details: string } }
+type Session = { id: string; kind: 'run' | 'debug'; done: Promise<void>; stopTask: Promise<void> | null; submitted: boolean; settled: boolean; stopRequested: boolean; debugRevision: number; debugState?: DebugStatus; breakpointsNeedSync?: boolean; failure?: { key: MessageKey; details: string } }
 type PendingUnitClose = { discardChanges: boolean; clearCourse: boolean; explicit: boolean; failure?: Session['failure'] }
 type CleanupWarning = { text: string; key?: MessageKey; directory?: string | null }
 type Reply<T> = { Ok: T } | { Err: string }
@@ -60,6 +60,7 @@ function App() {
   const operating = useRef(true)
   const updates = useRef<Promise<void>>(Promise.resolve())
   const activeSession = useRef<Session | null>(null)
+  const debugActionPending = useRef<Session | null>(null)
   const closePending = useRef(false)
   const pendingCleanup = useRef<CleanupWarning[]>([])
   const dialog = useRef<HTMLDialogElement>(null)
@@ -345,16 +346,31 @@ function App() {
       throw new Error(status.error ?? String(cause))
     }
   }
-  async function recoverDebug(id: string, cause: unknown): Promise<DebugOutput> {
+  function acceptDebugStatus(session: Session, status: DebugStatus) {
+    if (activeSession.current !== session || status.id !== session.id) return false
+    session.debugState = status
+    setDebugView(status)
+    if (session.breakpointsNeedSync && !session.stopRequested && status.active && !status.stopping &&
+        status.unit && (status.state === 'Paused' || status.state === 'Running')) {
+      // A successful dynamic command follows startup breakpoint registration.
+      // The debugger's list now includes resolved source lines, not guesses
+      // based on the editor's previous markers.
+      setBreakpoints(status.breakpoints.map(({ file, line }) => ({ file, line })))
+      session.breakpointsNeedSync = false
+    }
+    return true
+  }
+  async function recoverDebug(session: Session, cause: unknown): Promise<DebugOutput> {
     for (;;) {
+      const revision = session.debugRevision
       let status: DebugStatus
       try { status = await invoke<DebugStatus>('get_debug_state') }
       catch (error) { setError({ key: "Cannot confirm debugger completion. Stop remains available.", details: String(error) }); await pause(250); continue }
-      if (status.id !== id) {
+      if (status.id !== session.id) {
         rememberCleanup(['The debugger result could not be recovered. Cleanup could not be confirmed.'], null, 'The debugger result could not be recovered. Cleanup could not be confirmed.')
         throw new Error(String(cause))
       }
-      setDebugView(status)
+      if (session.debugRevision === revision) acceptDebugStatus(session, status)
       if (!status.active) {
         if (status.output) return status.output
         if (!status.error) rememberCleanup(['The debugger result could not be recovered. Cleanup could not be confirmed.'], null, 'The debugger result could not be recovered. Cleanup could not be confirmed.')
@@ -366,17 +382,22 @@ function App() {
   async function pollDebug(session: Session) {
     while (!session.settled) {
       if (session.submitted) {
+        const revision = session.debugRevision
         try {
           const status = await invoke<DebugStatus>('get_debug_state')
-          if (activeSession.current === session && status.id === session.id) setDebugView(status)
-        } catch (cause) { setError({ key: "Cannot read debugger state", details: String(cause) }) }
+          // A poll issued before a command may return its old snapshot after
+          // the command's own refresh (or even after a failed refresh).
+          if (session.debugRevision === revision) acceptDebugStatus(session, status)
+        } catch (cause) {
+          if (activeSession.current === session && session.debugRevision === revision) setError({ key: "Cannot read debugger state", details: String(cause) })
+        }
       }
       await pause(120)
     }
   }
   function startSession(kind: Session['kind']) {
     if (pendingRemoval.current || pendingUnitClose.current || operating.current || closePending.current || !unit) return
-    const session: Session = { id: crypto.randomUUID(), kind, done: Promise.resolve(), stopTask: null, submitted: false, settled: false, stopRequested: false }
+    const session: Session = { id: crypto.randomUUID(), kind, done: Promise.resolve(), stopTask: null, submitted: false, settled: false, stopRequested: false, debugRevision: 0 }
     activeSession.current = session; setSessionKind(kind); setStopping(false); setRunOutput(null); setDebugView(null)
     session.done = perform(async () => {
       try {
@@ -401,12 +422,12 @@ function App() {
           try {
             let reply: Reply<DebugOutput>
             try { reply = await invoke<Reply<DebugOutput>>('debug_program', { id: session.id, stdin, breakpoints }) }
-            catch (cause) { reply = { Ok: await recoverDebug(session.id, cause) } }
+            catch (cause) { reply = { Ok: await recoverDebug(session, cause) } }
             if ('Err' in reply) throw new Error(reply.Err)
             if (reply.Ok.process_errors.length) session.failure = { key: 'Debugger process error.', details: reply.Ok.process_errors.join('\n') }
             rememberCleanup(reply.Ok.cleanup_errors)
             const status = await invoke<DebugStatus>('get_debug_state')
-            if (status.id === session.id) setDebugView(status)
+            acceptDebugStatus(session, status)
           } finally { session.settled = true; await polling }
         }
       } finally { session.settled = true; await session.stopTask }
@@ -430,27 +451,51 @@ function App() {
   }
   async function debugAction(action: DebugAction) {
     const session = activeSession.current
-    if (session?.kind !== 'debug' || session.stopRequested || closePending.current || debugBusy) return
+    if (session?.kind !== 'debug' || !session.submitted || session.settled || session.stopRequested || closePending.current || debugBusy || debugActionPending.current === session) return false
+    debugActionPending.current = session
+    session.debugRevision++
+    const removed = action.kind === 'remove_breakpoint' ? session.debugState?.breakpoints.find(point => point.id === action.id) : undefined
     setDebugBusy(true); setError('')
     try {
       await invoke('debug_action', { id: session.id, action })
-      const status = await invoke<DebugStatus>('get_debug_state')
-      if (activeSession.current === session && status.id === session.id) setDebugView(status)
+      if (activeSession.current !== session) return false
+      session.debugRevision++
+      // Command success is independent of the next status read. Record its
+      // direction immediately, and reconcile the real resolved lines when a
+      // current active snapshot arrives. Do not invert a possibly stale mark.
+      const point = action.kind === 'add_breakpoint' ? action : removed
+      if (point) {
+        session.breakpointsNeedSync = true
+        setBreakpoints(points => {
+          const rest = points.filter(item => item.file !== point.file || item.line !== point.line)
+          return action.kind === 'add_breakpoint' ? [...rest, { file: point.file, line: point.line }] : rest
+        })
+      }
+      try {
+        if (!acceptDebugStatus(session, await invoke<DebugStatus>('get_debug_state')) && activeSession.current === session) setError('Cannot read debugger state')
+      } catch (cause) {
+        if (activeSession.current === session) setError({ key: 'Cannot read debugger state', details: String(cause) })
+      }
+      return true
     } catch (cause) { if (activeSession.current === session) setError(errorMessage(cause)); throw cause }
-    finally { if (activeSession.current === session) setDebugBusy(false) }
+    finally {
+      if (debugActionPending.current === session) debugActionPending.current = null
+      if (activeSession.current === session) setDebugBusy(false)
+    }
   }
   function toggleBreakpoint(file: string, line: number) {
     if (pendingRemoval.current || pendingUnitClose.current || closePending.current || closing || stopping || debugBusy || (busy && sessionKind !== 'debug')) return
-    const exists = breakpoints.some(point => point.file === file && point.line === line)
     void (async () => {
       const session = activeSession.current
       if (session?.kind === 'debug') {
-        if (debugView?.state !== 'Paused') { setError('Pause the program before changing breakpoints.'); return }
-        const point = debugView.breakpoints.find(point => point.file === file && point.line === line)
+        const status = session.debugState
+        if (status?.state !== 'Paused' || !status.active) { setError('Pause the program before changing breakpoints.'); return }
+        if (session.breakpointsNeedSync) { setError('Cannot read debugger state'); return }
+        const point = status.breakpoints.find(point => point.file === file && point.line === line)
         await debugAction(point ? { kind: 'remove_breakpoint', id: point.id } : { kind: 'add_breakpoint', file, line })
-        if (activeSession.current !== session) return
+        return
       }
-      setBreakpoints(points => exists ? points.filter(point => point.file !== file || point.line !== line) : [...points, { file, line }])
+      setBreakpoints(points => points.some(point => point.file === file && point.line === line) ? points.filter(point => point.file !== file || point.line !== line) : [...points, { file, line }])
     })().catch(() => {})
   }
   function openHelp() {
@@ -585,7 +630,7 @@ function App() {
         if (choice === 'save') await saveAll()
       }
       await loadDocument(activeFile, true)
-    })} onBuild={() => void perform(async () => { await saveAll(); setRunOutput(null); setDebugView(null); setCompilation(await invoke<CompileState>('compile_sources')) }, 'Saving and building…')} onRun={() => startSession('run')} onDebug={() => startSession('debug')} onStop={() => void stopSession()} onReset={resetExercise} onDebugAction={action => void debugAction(action).catch(() => {})} onCloseProject={() => closeUnit('project')} closeDisabled={closeUnitDisabled} />
+    })} onBuild={() => void perform(async () => { await saveAll(); setRunOutput(null); setDebugView(null); setCompilation(await invoke<CompileState>('compile_sources')) }, 'Saving and building…')} onRun={() => startSession('run')} onDebug={() => startSession('debug')} onStop={() => void stopSession()} onReset={resetExercise} onDebugAction={action => void debugAction(action).catch(() => {})} onCloseProject={() => closeUnit('project')} closeDisabled={closeUnitDisabled} shortcutsBlocked={!!question || closing} />
   }
 
   return <main>
