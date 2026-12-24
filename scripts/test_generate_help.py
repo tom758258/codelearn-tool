@@ -155,20 +155,103 @@ class HelpTests(unittest.TestCase):
         self.assertFalse(self.output.exists())
 
     def test_publication_rollback_on_replacement_failure(self):
-        self.call("--write")
-        old = {file.name: file.read_bytes() for file in self.output.iterdir()}
-        source = self.root / "docs/desktop/USER_GUIDE.md"
-        source.write_text(source.read_text().replace("Handbook", "New title"))
-        replace = Path.replace
+        for output, exact in ((self.output, True), (self.preview / "desktop", False)):
+            with self.subTest(output=output):
+                helpgen.publish(output, exact=exact)
+                if not exact:
+                    (output / "unrelated.txt").write_text("do not touch")
+                old = {file.name: file.read_bytes() for file in output.iterdir()}
+                source = self.root / "docs/desktop/USER_GUIDE.md"
+                source.write_text(source.read_text() + "\nUpdated paragraph.")
+                replace = Path.replace
 
-        def fail(file, destination):
+                def fail(file, destination):
+                    if file.name == "desktop.zh-TW.html" and file.parent.name.startswith(".help-stage-"):
+                        raise OSError("injected install failure")
+                    return replace(file, destination)
+
+                with patch.object(Path, "replace", fail), self.assertRaises(OSError):
+                    helpgen.publish(output, exact=exact)
+                self.assertEqual(old, {file.name: file.read_bytes() for file in output.iterdir()})
+                stage_parent = self.root / ".tmp_tests/help-publication" if exact else output.parent
+                self.assertEqual(list(stage_parent.glob(".help-stage-*")), [])
+                self.assertEqual(list(output.parent.glob(".help-stage-*")), [])
+
+    def test_rollback_incomplete_preserves_originals_and_continues(self):
+        for output, exact in ((self.output, True), (self.preview / "desktop", False)):
+            with self.subTest(output=output):
+                helpgen.publish(output, exact=exact)
+                if not exact:
+                    (output / "unrelated.txt").write_text("preserved")
+                original = {file.name: file.read_bytes() for file in output.iterdir()}
+                source = self.root / "docs/desktop/USER_GUIDE.md"
+                source.write_text(source.read_text() + "\nNew paragraph.")
+                source_zh = self.root / "docs/desktop/USER_GUIDE.zh-TW.md"
+                source_zh.write_text(source_zh.read_text() + "\n新的段落。", encoding="utf-8")
+                replace = Path.replace
+                restoration_attempts = []
+
+                def fail(file, destination):
+                    if file.parent.name == "previous":
+                        restoration_attempts.append(file.name)
+                        if file.name == "desktop.html":
+                            raise OSError("injected restoration failure")
+                    if file.name == "desktop.zh-TW.html" and file.parent.name.startswith(".help-stage-"):
+                        raise OSError("injected install failure")
+                    return replace(file, destination)
+
+                with patch.object(Path, "replace", fail), self.assertRaises(OSError) as raised:
+                    helpgen.publish(output, exact=exact)
+                stage_parent = self.root / ".tmp_tests/help-publication" if exact else output.parent
+                stage, = stage_parent.glob(".help-stage-*")
+                self.assertIn(str(stage), str(raised.exception))
+                if exact:
+                    self.assertFalse(stage.is_relative_to(output.parent))
+                    self.assertEqual(list(output.parent.glob(".help-stage-*")), [])
+                self.assertIn("rollback incomplete", str(raised.exception))
+                self.assertIn("injected install failure", str(raised.exception))
+                self.assertIn("injected restoration failure", str(raised.exception))
+                self.assertEqual(restoration_attempts, ["desktop.html", "desktop.zh-TW.html"])
+                self.assertEqual((stage / "previous/desktop.html").read_bytes(), original["desktop.html"])
+                self.assertNotEqual((output / "desktop.html").read_bytes(), original["desktop.html"])
+                for name in original.keys() - {"desktop.html"}:
+                    self.assertEqual((output / name).read_bytes(), original[name])
+                self.assertFalse((stage / "previous/desktop.zh-TW.html").exists())
+                # The published EN is from the new source. ZH/CSS are old,
+                # and the original EN remains available to recover. No blind
+                # cleanup/replacement can erase that recovery data.
+                retained = (stage / "previous/desktop.html").read_bytes()
+                if exact:
+                    before = {path.name: path.read_bytes() for path in output.iterdir()}
+                    with self.assertRaises(SystemExit) as stale:
+                        self.call("--check")
+                    self.assertEqual(stale.exception.code, 1)
+                    self.assertEqual(before, {path.name: path.read_bytes() for path in output.iterdir()})
+                self.assertEqual((stage / "previous/desktop.html").read_bytes(), retained)
+
+    def test_rollback_new_file_removal_failure_reports_residual(self):
+        output = self.preview / "desktop"
+        replace = Path.replace
+        unlink = Path.unlink
+
+        def fail_install(file, destination):
             if file.name == "desktop.zh-TW.html" and file.parent.name.startswith(".help-stage-"):
                 raise OSError("injected install failure")
             return replace(file, destination)
 
-        with patch.object(Path, "replace", fail), self.assertRaises(OSError):
-            helpgen.publish(self.output, exact=True)
-        self.assertEqual(old, {file.name: file.read_bytes() for file in self.output.iterdir()})
+        def fail_removal(file, *args, **kwargs):
+            if file == output / "desktop.html":
+                raise OSError("injected removal failure")
+            return unlink(file, *args, **kwargs)
+
+        with patch.object(Path, "replace", fail_install), patch.object(Path, "unlink", fail_removal):
+            with self.assertRaises(OSError) as raised:
+                helpgen.publish(output)
+        stage, = output.parent.glob(".help-stage-*")
+        self.assertIn(str(stage), str(raised.exception))
+        self.assertIn("remove new desktop.html", str(raised.exception))
+        self.assertTrue((output / "desktop.html").is_file())
+        self.assertFalse((output / "desktop.zh-TW.html").exists())
 
 
 if __name__ == "__main__":

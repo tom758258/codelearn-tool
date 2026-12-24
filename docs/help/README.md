@@ -17,7 +17,7 @@ python scripts/generate_help.py --check
 ```
 
 - Python Markdown 3.10.2 is pinned for maintenance and the isolated CI check, not for use of the bundled application.
-- The default previews under `.tmp_tests/generated_help/desktop/`. The optional output root gets a `desktop/` child; unrelated files are retained. Generation/validation happens before existing pages are replaced. Linked paths are rejected. Do not use an active data directory as a preview destination.
+- The default previews under `.tmp_tests/generated_help/desktop/`. The optional output root gets a `desktop/` child; unrelated files are retained. Generation/validation happens before existing pages are replaced. Linked paths are rejected. If publication and restoration both fail, the command reports the incomplete rollback and the retained staging path (formal writes stage in `.tmp_tests/help-publication/`, outside Vite public assets); inspect the output and original files in its `previous/` directory before retrying or removing the staging directory. Do not use an active data directory as a preview destination.
 - Inspect both previews, then explicitly write the tracked assets. The only approved files in `apps/desktop/public/help/` are `desktop.html`, `desktop.zh-TW.html` and `help.css`. Unexpected files are reported; review and remove obsolete files deliberately. Do not edit generated files.
 - Check mode generates in a temporary directory and compares names/content (including cross-platform line ending normalization); it never repairs the tracked output. The three flags are mutually exclusive.
 - Vite copies the assets into `dist/help/`; Tauri embeds them in the normal build. No generation or Python is required for a normal Vite/Tauri build or application launch.

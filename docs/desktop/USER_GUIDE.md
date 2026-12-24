@@ -60,7 +60,7 @@ Gray controls are not necessarily broken. A missing selected GCC disables buildi
 
 ### Discover and select an installed tool
 
-Open **Settings → Compiler and debugger**. Press **Find installed tools**; inspect paths, versions, and validation details. A found candidate is not yet selected. Click **Use GCC** or **Use GDB** beside a usable candidate. Their selected paths are displayed and saved, then checked again at startup. GCC must compile and link a probe. GDB is checked for version and startup; Debug checks MI3 at launch.
+Open **Settings → Compiler and debugger**. Press **Find installed tools**; inspect paths, versions, and validation details. A found candidate is not yet selected. Click **Use GCC** or **Use GDB** beside a usable candidate. Their selected paths are displayed and saved, then checked again at startup. GCC must compile and link a probe. GDB validation checks the executable and its successful `--version` response identifying GNU GDB. The actual MI3 session startup and compatibility are checked when you select Debug.
 
 To use another trusted installation, select GCC or GDB, browse or enter the absolute executable path, press **Check tool**, and then explicitly use the validated candidate. If GCC is valid but GDB fails, Build and Run can still work; Debug cannot. Review errors rather than replacing tools blindly.
 

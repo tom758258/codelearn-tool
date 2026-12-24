@@ -203,6 +203,11 @@ pre {
   line-height: 1.5;
 }
 
+/* Keep the first line clear of the copy control at narrow widths/zoom. */
+.code-wrapper > pre {
+  padding-top: 2.75rem;
+}
+
 pre code {
   color: #f8fafc;
   background: transparent;

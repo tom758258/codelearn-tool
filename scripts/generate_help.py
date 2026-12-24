@@ -4,10 +4,11 @@ import argparse
 import html
 import os
 import re
+import shutil
 import stat
 from html.parser import HTMLParser
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, mkdtemp
 from urllib.parse import unquote
 
 import markdown
@@ -169,9 +170,14 @@ def publish(output, *, exact=False):
     output = safe_directory(output)
     inspect_output(output, exact=exact)
     output.parent.mkdir(parents=True, exist_ok=True)
+    # Keep formal recovery data outside Vite's public directory, so an
+    # interrupted publication cannot accidentally bundle an old backup.
+    stage_parent = safe_directory(ROOT / ".tmp_tests/help-publication") if exact else output.parent
+    stage_parent.mkdir(parents=True, exist_ok=True)
     # Generate and validate both pages before touching any previous output.
-    with TemporaryDirectory(prefix=".help-stage-", dir=output.parent) as temporary:
-        stage = Path(temporary)
+    stage = Path(mkdtemp(prefix=".help-stage-", dir=stage_parent))
+    keep_stage = False
+    try:
         generate_bundle(stage)
         inspect_output(output, exact=exact)
         output.mkdir(exist_ok=True)
@@ -187,12 +193,36 @@ def publish(output, *, exact=False):
                     saved.append(name)
                 (stage / name).replace(target)
                 installed.append(name)
-        except OSError:
-            for name in installed:
-                (output / name).unlink()
+        except OSError as error:
+            failures = []
+            # Restore over a newly published file directly. If a restoration
+            # fails, keep both any installed file and its previous bytes.
+            # Independent restorations must still be attempted.
             for name in saved:
-                (backup / name).replace(output / name)
+                try:
+                    (backup / name).replace(output / name)
+                except OSError as restore_error:
+                    failures.append(f"restore {name}: {restore_error}")
+            for name in installed:
+                if name not in saved:
+                    try:
+                        (output / name).unlink()
+                    except OSError as remove_error:
+                        failures.append(f"remove new {name}: {remove_error}")
+            if failures:
+                # An automatically removed temporary directory would destroy
+                # the only remaining previous versions on a double failure.
+                keep_stage = True
+                raise OSError(
+                    f"Help publication failed: {error}; rollback incomplete: "
+                    f"{'; '.join(failures)}. Inspect {output}; "
+                    f"recovery files retained in {stage} (previous/ contains "
+                    "any unrestored original files)."
+                ) from error
             raise
+    finally:
+        if not keep_stage:
+            shutil.rmtree(stage)
 
 
 def check():
