@@ -53,7 +53,17 @@ Linux AppImage 以 **Ubuntu 24.04 x64** 建置，不保證適用舊版發行版�
 
 建置成功或 Artifact 上傳成功不代表桌面執行相容性已驗證；仍須在各目標平台實際啟動 GUI。AppImage 封裝不是安全沙箱。
 
-如需下載產物，開啟 **Actions → Build Desktop → Run workflow**，選擇 **Windows**、**Linux** 或 **Both**；Both 會執行兩個獨立 Job。上傳前會確認產物存在且非空，名稱為 `codelearn-tool-windows-x64-<short-sha>` 或 `codelearn-tool-linux-x64-<short-sha>`，要求保留 **30 天**。此手動流程不建立 Release 或 Tag。
+開啟 **Actions → Build Windows Desktop** 或 **Build Linux Desktop → Run workflow**。各平台獨立執行，皆提供 **build**（預設，普通建置）與 **release-acceptance**（完整適用自動檢查、原生封裝啟動／關閉 Smoke，以及同一候選成品校驗）。不建立 Release 或 Tag。
+
+| 下載類型 | Artifact 名稱 |
+| --- | --- |
+| 普通建置 | `codelearn-tool-<platform>-<short-sha>` |
+| 通過驗收的候選成品 | `codelearn-tool-release-acceptance-<platform>-<short-sha>` |
+| 驗收證據 | `codelearn-tool-acceptance-evidence-<platform>-<short-sha>-<run-id>-<attempt>` |
+
+平台為 `windows-x64` 或 `linux-x64`；短 SHA 取自實際 Git HEAD（至少七碼）。全部要求保留 **30 天**。候選成品包含原 EXE／AppImage 及 `checksums.txt`；證據包含 `report.json`、`summary.md`，記錄完整來源 Commit。驗收失敗或受阻不會上傳候選成品。自動驗收不取代完整原生 GUI 驗證或人工發布批准。
+
+從儲存庫根目錄可使用 `python -B scripts/build_desktop.py`（Windows 也可用 `scripts/build-desktop.ps1`）進行普通建置。Release Acceptance 需 Python 3.11+（Actions 固定 3.12）及隔離的 Help 依賴、Node 24、Rust 工具鏈與原生 GUI 環境；Linux 可先設定真實 GCC/GDB 的絕對路徑 `CODELEARN_TEST_GCC`、`CODELEARN_TEST_GDB` 再執行 `python -B scripts/release_acceptance.py`。Windows 完整驗收必須從拋棄式 GitHub Runner 開始，先安裝 UCRT64 GCC、驗證 GDB 尚未安裝的唯讀查詢、再安裝 GDB；不在一般本機修改系統工具鏈或使用既有學生工作區。Windows 入口 `scripts/release-acceptance.ps1` 轉交 Python 參數與結束碼。Linux 採 Xvfb／Openbox 原生視窗及 AppImage extract-and-run（同成品位元組的 FUSE-less 方式）。完整 GUI 操作仍須另依測試規範驗收。
 
 ## 套件與進入點
 

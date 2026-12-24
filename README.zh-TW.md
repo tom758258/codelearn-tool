@@ -84,7 +84,15 @@ npm run tauri -- dev
 
 Windows 產生無安裝程式的單檔 EXE，目標電腦須具備 Microsoft Edge WebView2 Runtime。Linux 採 Ubuntu 24.04 x64 建置 AppImage，不產生 .deb；執行前以 `chmod +x <file>.AppImage` 賦予執行權限。不保證相容舊版發行版或所有 Linux 桌面。
 
-開啟 **Actions → Build Desktop → Run workflow**，選擇 Windows、Linux 或 Both（兩個獨立 Job）。產物名稱為 `codelearn-tool-windows-x64-<short-sha>` 或 `codelearn-tool-linux-x64-<short-sha>`，要求保留 **30 天**；僅檢查非空，不代表執行相容性。流程不建立 Release 或 Tag。
+開啟 **Actions → Build Windows Desktop** 或 **Build Linux Desktop → Run workflow**。各平台獨立執行，皆提供 **build**（預設，普通建置）與 **release-acceptance**（完整適用自動檢查、原生封裝啟動／關閉 Smoke，以及同一候選成品校驗）。不建立 Release 或 Tag。
+
+| 下載類型 | Artifact 名稱 |
+| --- | --- |
+| 普通建置 | `codelearn-tool-<platform>-<short-sha>` |
+| 通過驗收的候選成品 | `codelearn-tool-release-acceptance-<platform>-<short-sha>` |
+| 驗收證據 | `codelearn-tool-acceptance-evidence-<platform>-<short-sha>-<run-id>-<attempt>` |
+
+平台為 `windows-x64` 或 `linux-x64`；短 SHA 取自實際 Git HEAD（至少七碼）。全部要求保留 **30 天**。候選成品包含原 EXE／AppImage 及 `checksums.txt`；證據包含 `report.json`、`summary.md`，記錄完整來源 Commit。驗收失敗或受阻不會上傳候選成品。自動驗收不取代完整原生 GUI 驗證或人工發布批准。
 
 ## 測試與驗證
 
@@ -96,7 +104,7 @@ Windows 產生無安裝程式的單檔 EXE，目標電腦須具備 Microsoft Edg
 | 課程 | 內建 C 教材一致性 |
 | 工具鏈 | 條件式選用 GCC/GDB 整合及 Windows MSYS2 唯讀檢查 |
 | GUI | 實際 Windows／Linux Desktop 互動 |
-| 封裝 | 手動 EXE／AppImage 建置，與 GUI 驗證分開 |
+| 封裝 | 手動 EXE／AppImage 建置及發布驗收，與完整 GUI 驗證分開 |
 
 由專案根目錄執行：
 

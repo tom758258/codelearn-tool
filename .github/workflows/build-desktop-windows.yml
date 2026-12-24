@@ -1,0 +1,129 @@
+name: Build Windows Desktop
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_mode:
+        description: Choose Build or full Release Acceptance
+        required: true
+        default: build
+        type: choice
+        options:
+          - build
+          - release-acceptance
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows ${{ inputs.build_mode }}
+    runs-on: windows-2025
+    steps:
+      - name: Validate build mode
+        shell: pwsh
+        env:
+          BUILD_MODE: ${{ inputs.build_mode }}
+        run: |
+          if ($env:BUILD_MODE -cnotin @('build', 'release-acceptance')) { throw 'Unsupported build mode' }
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Check source identity
+        id: source
+        shell: pwsh
+        run: |
+          $head = (git rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA) { throw 'Checkout HEAD mismatch' }
+          $sha = (git rev-parse --short=7 HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or -not $sha) { throw 'Unable to determine short HEAD' }
+          "short_sha=$sha" >> $env:GITHUB_OUTPUT
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install stable Rust (Windows x64 MSVC)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+          components: ${{ inputs.build_mode == 'release-acceptance' && 'rustfmt, clippy' || '' }}
+      - name: Install Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install isolated Help dependencies
+        if: inputs.build_mode == 'release-acceptance'
+        shell: pwsh
+        run: |
+          python -m venv "$env:RUNNER_TEMP/codelearn-help"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:RUNNER_TEMP/codelearn-help/Scripts/python.exe" -m pip install -r scripts/requirements-help.txt
+          exit $LASTEXITCODE
+      - name: Prepare disposable UCRT64 GCC (GDB deliberately absent)
+        id: msys2
+        if: inputs.build_mode == 'release-acceptance'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+      - name: Build standalone EXE
+        if: inputs.build_mode == 'build'
+        id: artifact
+        shell: pwsh
+        run: |
+          & ./scripts/build-desktop.ps1 --expected-head $env:GITHUB_SHA
+          exit $LASTEXITCODE
+      - name: Complete release acceptance
+        id: release
+        if: ${{ !cancelled() && inputs.build_mode == 'release-acceptance' && steps.source.outputs.short_sha != '' }}
+        shell: pwsh
+        env:
+          CODELEARN_TEST_MSYS2: ${{ steps.msys2.outputs.msys2-location }}
+          CODELEARN_RELEASE_PREPARATION_FAILED: ${{ job.status != 'success' }}
+          RUSTUP_TOOLCHAIN: stable-x86_64-pc-windows-msvc
+        run: |
+          $python = "$env:RUNNER_TEMP/codelearn-help/Scripts/python.exe"
+          if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
+            if ($env:CODELEARN_RELEASE_PREPARATION_FAILED -ne 'true') { throw 'Missing isolated Python' }
+            $python = 'python'
+          }
+          # Script runs read-only MSYS2 test first, then provisions GDB in the
+          # same disposable setup-action installation, and runs real toolchain tests.
+          & $python -B scripts/release_acceptance.py --expected-head $env:GITHUB_SHA
+          exit $LASTEXITCODE
+      - name: Independently verify acceptance report and candidate
+        if: inputs.build_mode == 'release-acceptance'
+        id: acceptance
+        shell: pwsh
+        run: |
+          & "$env:RUNNER_TEMP/codelearn-help/Scripts/python.exe" -B scripts/release_acceptance.py --verify-upload --expected-head $env:GITHUB_SHA
+          exit $LASTEXITCODE
+      - name: Upload ordinary Windows EXE
+        if: inputs.build_mode == 'build'
+        uses: actions/upload-artifact@v4
+        with:
+          name: codelearn-tool-windows-x64-${{ steps.artifact.outputs.short_sha }}
+          path: ${{ steps.artifact.outputs.artifact_path }}
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
+      - name: Upload current acceptance evidence
+        if: ${{ always() && inputs.build_mode == 'release-acceptance' && steps.source.outputs.short_sha != '' && (steps.acceptance.outputs.evidence_dir != '' || (steps.release.outcome == 'failure' && steps.release.outputs.evidence_dir != '')) }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: codelearn-tool-acceptance-evidence-windows-x64-${{ steps.source.outputs.short_sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ steps.acceptance.outputs.evidence_dir || steps.release.outputs.evidence_dir }}/report.json
+            ${{ steps.acceptance.outputs.evidence_dir || steps.release.outputs.evidence_dir }}/summary.md
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Upload accepted Windows candidate
+        if: ${{ success() && inputs.build_mode == 'release-acceptance' && steps.acceptance.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: codelearn-tool-release-acceptance-windows-x64-${{ steps.acceptance.outputs.short_sha }}
+          path: ${{ steps.acceptance.outputs.candidate_dir }}/
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0

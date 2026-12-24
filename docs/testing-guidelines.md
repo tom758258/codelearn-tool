@@ -55,10 +55,23 @@ The permanent Python tests exercise generation and its boundary conditions; the 
 
 ### Platform and evidence
 
-CI stays at five jobs on main push and pull requests: one Ubuntu Frontend Quality (includes course check and isolated Help verification), two Core and two Tauri jobs for Windows/Linux. The existing manual build workflow stays separate. Passing build/CI does not prove native GUI or packaged behavior.
+CI stays at five jobs on main push and pull requests: one Ubuntu Frontend Quality (includes course check and isolated Help verification), two Core and two Tauri jobs for Windows/Linux. The separate Windows and Linux manual workflows stay separate from daily CI, with independent build and release-acceptance selections. Passing build/CI does not prove native GUI or packaged behavior.
 
 Windows is the full first-install Desktop GUI acceptance platform (including the application's close/cleanup flow and real compiler/debugger). Linux is a first-class platform with representative native GUI coverage, including both languages/theme, Chinese navigation, copy, single-window reuse and independent/main close with a real available toolchain. The manual Linux packaging baseline is Ubuntu 24.04. A different distribution or browser/IPC simulation must be labeled as such. If native access is unavailable, record the environment, actual blocker and remaining steps; do not substitute static HTML, DOM, Rust checks or browser simulations for a native pass.
 
 For packaged changes record the exact commit SHA, artifact identity, OS, WebView and tool versions. Move the EXE/AppImage into an isolated directory and launch without source tree, adjacent Help folder, dev server or Python. Verify offline Help and relevant lifecycle. Do not create a release or modify packaging for this verification.
 
 Record each acceptance item as Passed, Failed, Skipped, Blocked or Not Run, and include the evidence level (source, unit test, simulation, native, package) and platform. List expected vs actual result, confirmed issues and limitations. Preserve unaffected passing evidence during focused follow-up. A failed save, data loss, unintended program stop, exit obstruction, broken offline Help, stale generated assets or incorrect primary steps requires correction before recommending merge.
+
+## Manual Release Acceptance
+
+The manual Windows and Linux workflows run independently for the selected checkout HEAD. Ordinary build uses the shared build script and does not install acceptance-only dependencies or run the full suite. Release acceptance requires a clean source, matching tool/package/lockfile versions and bundled course 1.0; all applicable frontend, Help, Core, Tauri, true toolchain, curriculum and release-contract checks run without changed-file filters. Reconcile ignored tests against their explicit real GCC/GDB runs (including existing opt-in Desktop tests). Windows first performs the real MSYS2 read-only check before provisioning GDB on the disposable runner. Do not provision a normal user's toolchain.
+
+```sh
+python -B scripts/test_release.py
+python -B scripts/release_acceptance.py
+```
+
+Use an isolated Python environment with the locked Help dependency. Set trusted absolute GCC/GDB paths on Linux, and ensure a working native X11 display/window manager; the hosted workflow uses Xvfb/Openbox and AppImage extract-and-run of identical candidate bytes, not a browser. Windows requires a disposable hosted user with interactive native windows and no existing CodeLearn app data. The automated native smoke checks main-window responsiveness, bundled curriculum initialization and bounded normal exit/descendant cleanup under isolated settings. It does not assert visual WebView/UI completeness. Run the separate manual native scenarios on that same artifact before publication.
+
+Reports contain only current-run `report.json` and `summary.md` (no private data or raw logs). PASS/FAIL/BLOCKED/NOT RUN distinguish actual automated checks; platform-inapplicable checks are excluded. Failures retain evidence where possible, never upload a candidate, and cannot use a previous report. A separate gate checks full HEAD, run identity, required steps and counts, exact candidate content and checksum before upload. The automatic report does not predeclare the Actions upload successful. No rebuild after smoke, no automatic release or tag. Full native GUI and the actual upload/download round trip remain independently verifiable after the workflow is available on the default branch.

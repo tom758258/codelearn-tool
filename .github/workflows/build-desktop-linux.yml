@@ -1,0 +1,131 @@
+name: Build Linux Desktop
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_mode:
+        description: Choose Build or full Release Acceptance
+        required: true
+        default: build
+        type: choice
+        options:
+          - build
+          - release-acceptance
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux ${{ inputs.build_mode }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Validate build mode
+        env:
+          BUILD_MODE: ${{ inputs.build_mode }}
+        run: |
+          case "$BUILD_MODE" in
+            build|release-acceptance) ;;
+            *) echo 'Unsupported build mode' >&2; exit 1 ;;
+          esac
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Check source identity
+        id: source
+        run: |
+          head=$(git rev-parse HEAD)
+          test "$head" = "$GITHUB_SHA"
+          echo "short_sha=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install Linux system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libfuse2t64
+      - name: Install stable Rust (Linux x64)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-gnu
+          components: ${{ inputs.build_mode == 'release-acceptance' && 'rustfmt, clippy' || '' }}
+      - name: Install Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install isolated release dependencies
+        if: inputs.build_mode == 'release-acceptance'
+        run: |
+          sudo apt-get install --no-install-recommends -y gcc gdb xvfb xauth openbox wmctrl
+          python -m venv "$RUNNER_TEMP/codelearn-help"
+          "$RUNNER_TEMP/codelearn-help/bin/python" -m pip install -r scripts/requirements-help.txt
+      - name: Build AppImage
+        if: inputs.build_mode == 'build'
+        id: artifact
+        run: python -B scripts/build_desktop.py --expected-head "$GITHUB_SHA"
+      - name: Complete release acceptance
+        id: release
+        if: ${{ !cancelled() && inputs.build_mode == 'release-acceptance' && steps.source.outputs.short_sha != '' }}
+        env:
+          CODELEARN_RELEASE_PREPARATION_FAILED: ${{ job.status != 'success' }}
+        run: |
+          python_exe="$RUNNER_TEMP/codelearn-help/bin/python"
+          if [ ! -x "$python_exe" ]; then
+            test "$CODELEARN_RELEASE_PREPARATION_FAILED" = true
+            python_exe=python
+          fi
+          if [ "$CODELEARN_RELEASE_PREPARATION_FAILED" = true ]; then
+            "$python_exe" -B scripts/release_acceptance.py --expected-head "$GITHUB_SHA"
+            exit $?
+          fi
+          export CODELEARN_TEST_GCC=$(readlink -f "$(command -v gcc)")
+          export CODELEARN_TEST_GDB=$(readlink -f "$(command -v gdb)")
+          # Start Xvfb with a free display and wait for its ready signal.
+          # If setup fails before Python runs, still write the current failure report.
+          set +e
+          xvfb-run -a --server-args="-screen 0 1920x1080x24 -nolisten tcp" bash -c '
+            openbox --sm-disable &
+            wm_pid=$!
+            trap "kill $wm_pid 2>/dev/null || true; wait $wm_pid 2>/dev/null || true" EXIT
+            "$1" -B scripts/release_acceptance.py --expected-head "$GITHUB_SHA"
+          ' _ "$python_exe"
+          rc=$?
+          set -e
+          if [ ! -f "reports/release-acceptance/linux-x64-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/report.json" ]; then
+            CODELEARN_RELEASE_PREPARATION_FAILED=true "$python_exe" -B scripts/release_acceptance.py --expected-head "$GITHUB_SHA"
+            exit 1
+          fi
+          exit "$rc"
+      - name: Independently verify acceptance report and candidate
+        if: inputs.build_mode == 'release-acceptance'
+        id: acceptance
+        run: |
+          "$RUNNER_TEMP/codelearn-help/bin/python" -B scripts/release_acceptance.py --verify-upload --expected-head "$GITHUB_SHA"
+      - name: Upload ordinary Linux AppImage
+        if: inputs.build_mode == 'build'
+        uses: actions/upload-artifact@v4
+        with:
+          name: codelearn-tool-linux-x64-${{ steps.artifact.outputs.short_sha }}
+          path: ${{ steps.artifact.outputs.artifact_path }}
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
+      - name: Upload current acceptance evidence
+        if: ${{ always() && inputs.build_mode == 'release-acceptance' && steps.source.outputs.short_sha != '' && (steps.acceptance.outputs.evidence_dir != '' || (steps.release.outcome == 'failure' && steps.release.outputs.evidence_dir != '')) }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: codelearn-tool-acceptance-evidence-linux-x64-${{ steps.source.outputs.short_sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ steps.acceptance.outputs.evidence_dir || steps.release.outputs.evidence_dir }}/report.json
+            ${{ steps.acceptance.outputs.evidence_dir || steps.release.outputs.evidence_dir }}/summary.md
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Upload accepted Linux candidate
+        if: ${{ success() && inputs.build_mode == 'release-acceptance' && steps.acceptance.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: codelearn-tool-release-acceptance-linux-x64-${{ steps.acceptance.outputs.short_sha }}
+          path: ${{ steps.acceptance.outputs.candidate_dir }}/
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0

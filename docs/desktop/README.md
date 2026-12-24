@@ -53,7 +53,17 @@ The Linux AppImage is built on **Ubuntu 24.04 x64**. It is not guaranteed to run
 
 A successful build or an uploaded artifact does not establish desktop runtime compatibility. Validate the GUI on each intended platform. AppImage packaging is not a security sandbox.
 
-For downloads, open **Actions → Build Desktop → Run workflow** and select **Windows**, **Linux**, or **Both**. Both runs two independent jobs. Artifacts are checked for existence and nonzero size, named `codelearn-tool-windows-x64-<short-sha>` or `codelearn-tool-linux-x64-<short-sha>`, and request **30 days** of retention. This manual workflow does not create releases or tags.
+Open **Actions → Build Windows Desktop** or **Build Linux Desktop → Run workflow**. Each workflow independently provides **build** (default, ordinary build) and **release-acceptance** (complete applicable automated checks, native packaged startup/close smoke, and same-candidate verification). No release or tag is created.
+
+| Download | Artifact name |
+| --- | --- |
+| Ordinary build | `codelearn-tool-<platform>-<short-sha>` |
+| Accepted candidate | `codelearn-tool-release-acceptance-<platform>-<short-sha>` |
+| Acceptance evidence | `codelearn-tool-acceptance-evidence-<platform>-<short-sha>-<run-id>-<attempt>` |
+
+Platform is `windows-x64` or `linux-x64`; short SHA is the actual Git HEAD (at least seven characters). All downloads request **30 days** retention. The candidate contains the original EXE/AppImage and `checksums.txt`; evidence contains `report.json` and `summary.md`, including the full source commit. Failed/blocked acceptance never uploads a candidate. Automatic acceptance does not replace full native GUI verification or publication approval.
+
+From the repository root, use `python -B scripts/build_desktop.py` (or `scripts/build-desktop.ps1` on Windows) for ordinary builds. Release acceptance requires Python 3.11+ (Actions uses 3.12), isolated Help dependencies, Node 24, Rust and a native GUI environment. On Linux, set the trusted absolute `CODELEARN_TEST_GCC` and `CODELEARN_TEST_GDB` paths and run `python -B scripts/release_acceptance.py`. Full Windows acceptance must start on a disposable GitHub-hosted runner: provision UCRT64 GCC, verify the read-only MSYS2 query with GDB absent, then provision GDB. It does not install tools on a normal local system or use existing student data. The Windows `scripts/release-acceptance.ps1` entry forwards Python arguments and exit status. Linux uses a native Xvfb/Openbox window with AppImage extract-and-run (the FUSE-less launch of the same artifact bytes). Follow the testing guidelines separately for full GUI operations.
 
 ## Packages and entry points
 
