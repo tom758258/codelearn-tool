@@ -163,6 +163,7 @@ def _verify_msvc_helper(image):
         # interpolation or an environment-specified PowerShell executable.
         script = r"""
 $ErrorActionPreference = 'Stop'
+$env:PSModulePath = $PSHOME + '\Modules'
 try {
     Import-Module (Join-Path $PSHOME 'Modules\Microsoft.PowerShell.Security\Microsoft.PowerShell.Security.psd1')
     $signature = Microsoft.PowerShell.Security\Get-AuthenticodeSignature -LiteralPath $env:CODELEARN_RELEASE_HELPER_IMAGE
@@ -181,9 +182,13 @@ try {
     @{ microsoft = $true; installations = $installed } | ConvertTo-Json -Compress
 } catch { exit 1 }
 """
-        environment = os.environ.copy()
+        # Windows environment names are case-insensitive, even though this
+        # ordinary dict is not. Eliminate inherited spellings before setting
+        # the helper-specific values; reset module discovery in the script too.
+        environment = {key: value for key, value in os.environ.items()
+                       if key.upper() not in {"CODELEARN_RELEASE_HELPER_IMAGE", "PSMODULEPATH"}}
         environment["CODELEARN_RELEASE_HELPER_IMAGE"] = str(path)
-        environment["PSModulePath"] = str(powershell.parent / "Modules")
+        environment["PSMODULEPATH"] = str(powershell.parent / "Modules")
         # Verification runs in a separate strict private Job too; it does not
         # receive a recursive exception or inherit the original command's cwd.
         output = _run_windows_capture(

@@ -548,14 +548,25 @@ class ReleaseTests(unittest.TestCase):
                     captured.close()
                     self.assertEqual(args[0], r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe")
                     self.assertEqual(args[1:5], ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command"])
-                    self.assertEqual(env["CODELEARN_RELEASE_HELPER_IMAGE"], candidate)
+                    self.assertEqual(
+                        {key: value for key, value in env.items()
+                         if key.upper() in {"CODELEARN_RELEASE_HELPER_IMAGE", "PSMODULEPATH"}},
+                        {"CODELEARN_RELEASE_HELPER_IMAGE": candidate,
+                         "PSMODULEPATH": r"C:\Windows\System32\WindowsPowerShell\v1.0\Modules"})
+                    reset = r"$env:PSModulePath = $PSHOME + '\Modules'"
+                    self.assertIn(reset, args[5])
+                    self.assertLess(args[5].index(reset), args[5].index("Import-Module"))
                     self.assertEqual(str(cwd), r"C:\Windows\System32\WindowsPowerShell\v1.0")
                     self.assertFalse(allow_msvc_cleanup)
                     self.assertEqual(timeout, 30)
                     if isinstance(output, BaseException):
                         raise output
                     return output
-                with patch.object(build, "Path", WinPath), \
+                with patch.dict(os.environ, {"PSMODULEPATH": r"C:\UserControlled\Modules",
+                                             "PSModulePath": r"C:\Other\Modules",
+                                             "CODELEARN_RELEASE_HELPER_IMAGE": r"C:\Other\vctip.exe",
+                                             "codelearn_release_helper_image": r"C:\Fake\vctip.exe"}), \
+                        patch.object(build, "Path", WinPath), \
                         patch.object(ctypes, "WinDLL", return_value=kernel, create=True), \
                         patch.object(build, "_run_windows_capture", side_effect=verify):
                     self.assertEqual(build._verify_msvc_helper(candidate), expected)
