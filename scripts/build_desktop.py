@@ -6,12 +6,14 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
+from contextlib import nullcontext
 
 sys.dont_write_bytecode = True
 
 from release_package import (DESKTOP, ROOT, TAURI, artifact, current_platform, identity,
                              ordinary_paths, plain_file, require, git, safe_error)
-from release_process import WindowsCommandJob, run_linux_command, wait_empty
+from release_process import WindowsCommandJob, run_linux_command, wait_empty, wait_windows_drain
 
 
 def run(args, cwd=ROOT, env=None, *, capture=False, timeout=3600):
@@ -21,25 +23,25 @@ def run(args, cwd=ROOT, env=None, *, capture=False, timeout=3600):
     # caller-controlled project paths or flags.
     if args[0] == "npm":
         args = ["npm.cmd", *args[1:]]
+    # Capture into an anonymous temporary file rather than a pipe. Inherited
+    # writer handles must not hide leader exit or postpone the bounded Job drain.
+    with tempfile.TemporaryFile() if capture else nullcontext(None) as captured:
+        return _run_windows(args, cwd, env, captured=captured, timeout=timeout)
+
+
+def _run_windows(args, cwd, env, *, captured, timeout):
     job = WindowsCommandJob()
-    proc, stdout, primary, cleanup_failed = None, None, None, False
+    proc, primary, cleanup_failed = None, None, False
     try:
         startup = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | 0x4}
         proc = subprocess.Popen(args, cwd=cwd, env=env, **startup,
-                                stdout=subprocess.PIPE if capture else None,
-                                stderr=subprocess.STDOUT if capture else None,
-                                text=True, encoding="utf-8", errors="replace")
+                                stdout=captured, stderr=subprocess.STDOUT if captured else None)
         job.assign_and_resume(proc.pid)
-        stdout, _ = proc.communicate(timeout=timeout)
-        if proc.returncode:
-            if capture and stdout:
-                print(stdout, flush=True)
-            raise subprocess.CalledProcessError(proc.returncode, args, output=stdout)
-        active = job.active
-        # A successful leader exit is insufficient if it abandoned its child
-        # processes. Allow a brief drain; unexpected residue still fails even
-        # if the forced cleanup succeeds.
-        require(wait_empty(active, 1), "Command exited successfully but left live descendants")
+        code = proc.wait(timeout=timeout)
+        if code:
+            # Nonzero must remain nonzero, regardless of natural drain.
+            raise subprocess.CalledProcessError(code, args)
+        require(wait_windows_drain(job, code, label=Path(args[0]).name), "Command exited successfully but left live descendants")
     except BaseException as error:
         primary = error
     finally:
@@ -52,7 +54,7 @@ def run(args, cwd=ROOT, env=None, *, capture=False, timeout=3600):
                 else:
                     # Assignment failed before the suspended process could run.
                     proc.kill()
-                proc.communicate(timeout=10)
+                proc.wait(timeout=10)
             except BaseException:
                 cleanup_failed = True
                 try:
@@ -60,8 +62,22 @@ def run(args, cwd=ROOT, env=None, *, capture=False, timeout=3600):
                     proc.wait(timeout=5)
                 except BaseException:
                     pass
-        job.close()  # kill-on-close also covers command-tree cleanup failures
+        try:
+            job.close()  # kill-on-close also covers command-tree cleanup failures
+        except BaseException as error:
+            if primary is None:
+                primary = error
+            else:
+                cleanup_failed = True
+    stdout = None
+    if captured is not None:
+        captured.seek(0)
+        stdout = captured.read().decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
     if primary is not None:
+        if isinstance(primary, subprocess.CalledProcessError):
+            primary.output = stdout
+            if stdout:
+                print(stdout, flush=True)
         if cleanup_failed:
             raise RuntimeError(f"{safe_error(primary)}; process-tree cleanup also failed") from primary
         raise primary

@@ -15,7 +15,7 @@ import tempfile
 import unittest
 import sys
 from unittest.mock import patch
-from release_process import group_alive
+from release_process import group_alive, wait_windows_drain, WINDOWS_DRAIN_SECONDS
 
 sys.dont_write_bytecode = True
 
@@ -386,10 +386,60 @@ class ReleaseTests(unittest.TestCase):
                 self.assertEqual(ra.version_line(["tool"]), value)
 
 
+    def test_windows_drain_deadline_and_query_failure(self):
+        # Deterministic monotonic clock; Win32 native exercise remains separate.
+        from contextlib import redirect_stderr
+        from io import StringIO
+        class Job:
+            def __init__(self, until):
+                self.until = until
+            def active_count(self):
+                return int(clock[0] < self.until)
+            def basenames(self):
+                return ["fixture.exe"]
+        for exit_at, limit, expected in ((0, 5, True), (1.5, 5, True), (4.9, 5, True), (5.1, 5, False)):
+            clock = [0.0]
+            log = StringIO()
+            with self.subTest(exit_at=exit_at), patch("release_process.time.monotonic", side_effect=lambda: clock[0]), \
+                    patch("release_process.time.sleep", side_effect=lambda dt: clock.__setitem__(0, clock[0] + dt)), redirect_stderr(log):
+                self.assertEqual(wait_windows_drain(Job(exit_at), 0, seconds=limit), expected)
+            self.assertLessEqual(clock[0], limit + .001)
+            if exit_at == 0:
+                self.assertEqual(clock[0], 0)
+            else:
+                self.assertIn("fixture.exe", log.getvalue())
+            self.assertIn("final", log.getvalue())
+        class Broken(Job):
+            def active_count(self):
+                raise ValueError("Unable to inspect owned command processes")
+        with self.assertRaisesRegex(ValueError, "Unable to inspect"):
+            wait_windows_drain(Broken(0), 0)
+
+    if os.name == "nt":
+        def test_windows_natural_drain_with_inherited_capture(self):
+            script = ("import subprocess,sys; "
+                      "subprocess.Popen([sys.executable,'-c','import time;time.sleep(1.5);print(42)']); "
+                      "print(17,flush=True)")
+            for capture in (True, False):
+                with self.subTest(capture=capture):
+                    start = time.monotonic()
+                    result = build.run([sys.executable, "-c", script], cwd=self.root, capture=capture, timeout=10)
+                    self.assertGreater(time.monotonic() - start, 1)
+                    if capture:
+                        self.assertEqual(result.splitlines(), ["17", "42"])
+
+        def test_windows_nonzero_exit_with_live_descendant(self):
+            script = ("import subprocess,sys; "
+                      "subprocess.Popen([sys.executable,'-c','import time;time.sleep(20)']); "
+                      "sys.exit(23)")
+            with self.assertRaises(subprocess.CalledProcessError) as error:
+                build.run([sys.executable, "-c", script], cwd=self.root, capture=True, timeout=10)
+            self.assertEqual(error.exception.returncode, 23)
+
     def test_successful_parent_with_live_child_is_not_success(self):
         marker = self.root / "child.pid"
         script = ("import subprocess,sys,pathlib; "
-                  "child=subprocess.Popen([sys.executable,'-c','import time;time.sleep(15)']); "
+                  "child=subprocess.Popen([sys.executable,'-c','import time;time.sleep(30)']); "
                   "pathlib.Path(sys.argv[1]).write_text(str(child.pid))")
         with self.assertRaisesRegex(ValueError, "left live descendants"):
             build.run([sys.executable, "-c", script, str(marker)], cwd=self.root, timeout=10)
@@ -416,6 +466,37 @@ class ReleaseTests(unittest.TestCase):
                 pass
 
     if sys.platform == "linux":
+        def test_linux_reap_adopted_before_primary_finishes(self):
+            # The primary must see the adopted orphan disappear while still
+            # running, without stealing its own child's Popen exit status.
+            inner = ("import subprocess,sys; "
+                     "child=subprocess.Popen([sys.executable,'-c','import time;time.sleep(.15)'],"
+                     "stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True); "
+                     "print(child.pid,flush=True)")
+            primary = """import os,sys,subprocess,time,pathlib,signal
+orphan=int(subprocess.check_output([sys.executable,"-c",sys.argv[1]],text=True))
+live=subprocess.Popen([sys.executable,"-c","import time,sys;time.sleep(.8);sys.exit(17)"])
+start=time.monotonic()
+while pathlib.Path(f"/proc/{orphan}").exists() and time.monotonic()-start<2:
+    time.sleep(.02)
+assert not pathlib.Path(f"/proc/{orphan}").exists(), "adopted orphan unreaped while primary active"
+assert live.poll() is None, "live primary-owned child was disturbed"
+assert live.wait()==17
+print("orphan reaped before main exit",flush=True)
+if sys.argv[2]=="signal": os.kill(os.getpid(),signal.SIGTERM)
+sys.exit(int(sys.argv[2]))
+"""
+            for outcome in ("0", "23", "signal"):
+                with self.subTest(outcome=outcome):
+                    args = [sys.executable, "-c", primary, inner, outcome]
+                    if outcome == "0":
+                        self.assertIn("orphan reaped before main exit", build.run(args, cwd=self.root, capture=True, timeout=5))
+                    else:
+                        with self.assertRaises(subprocess.CalledProcessError) as error:
+                            build.run(args, cwd=self.root, capture=True, timeout=5)
+                        self.assertEqual(error.exception.returncode, -signal.SIGTERM if outcome == "signal" else 23)
+                        self.assertIn("orphan reaped before main exit", error.exception.output)
+
         def test_linux_subreaper_owns_cross_session_descendants(self):
             unrelated = subprocess.Popen([sys.executable, "-c", "import time;time.sleep(30)"],
                                          start_new_session=True)
