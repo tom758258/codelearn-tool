@@ -140,7 +140,7 @@ def question_headings(text: str, section: str, label: str) -> list[tuple[str, st
 def check_structure(course: Path) -> list[dict]:
     manifest = json.loads((course / "course.json").read_text(encoding="utf-8"))
     assert manifest["id"] == "c-foundations", "Unexpected course ID"
-    assert manifest["version"] == "1.1", "Expected course version 1.1"
+    assert manifest["version"] == "1.0", "Expected course version 1.0"
     chapters = manifest["chapters"]
     assert [chapter["id"] for chapter in chapters] == list(EXPECTED), (
         "Unexpected chapter IDs, count or order"

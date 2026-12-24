@@ -9,7 +9,7 @@ import CourseText from './CourseText'
 import Workbench from './Workbench'
 import SettingsPanel, { AppearanceSettings } from './SettingsPanel'
 import type { Breakpoint, CompileState, Course, DebugAction, DebugOutput, DebugStatus, Document, Library, OpenDocument, RemovalItem, RemovalResult, RunOutput, RunStatus, Settings, Targets, Unit, UnitKey } from './types'
-import codelearnIcon from '../src-tauri/icons/codelearn-icon.png'
+import { version } from '../package.json'
 import './styles.css'
 
 type Choice = 'save' | 'discard' | 'cancel' | 'confirm'
@@ -589,7 +589,13 @@ function App() {
   }
 
   return <main>
-    <header><img className="mark" src={codelearnIcon} alt="" /><div><h1>CodeLearn Tool</h1><p>{t("Read, write, and explore C.")}</p></div><button className="help-button" disabled={appClosing} onClick={() => void openHelp()}>{t("Help")}</button></header>
+    <header className="app-header">
+      <div className="app-brand"><h1>CodeLearn Tool</h1><p className="app-version">v{version}</p></div>
+      <div className="header-help">
+        <span>{t("Help")}</span>
+        <button disabled={appClosing} onClick={() => void openHelp()}>{t("User Guide")}</button>
+      </div>
+    </header>
     <nav className="main-nav" aria-label={t("Main navigation")}>{(['Courses', 'Projects', 'Settings'] as const).map(item => <button key={item} aria-current={page === item ? 'page' : undefined} disabled={locked} onClick={() => switchPage(item)}>{t(item)}</button>)}</nav>
     <div role="status" className="activity">{activity ? messageText(activity, t) : message ? t(message) : null}</div>
     {helpError && <div role="alert" className="error">{messageText(helpError, t)}{messageDetails(helpError) && <details open={locale === 'en'}><summary>{t('Technical details')}</summary><pre>{messageDetails(helpError)}</pre></details>}</div>}
