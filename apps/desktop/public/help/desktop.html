@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<!-- Generated file. Do not edit directly. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CodeLearn Tool Help</title>
+  <script>
+    (() => {
+      const query = new URLSearchParams(location.search).get("theme");
+      const preference = ["system", "light", "dark"].includes(query) ? query : "system";
+      const media = matchMedia("(prefers-color-scheme: dark)");
+      const update = () => {
+        document.documentElement.dataset.theme = preference === "system"
+          ? (media.matches ? "dark" : "light") : preference;
+      };
+      update();
+      if (preference === "system") media.addEventListener("change", update);
+    })();
+  </script>
+  <link rel="stylesheet" href="help.css">
+</head>
+<body>
+  <aside class="help-sidebar">
+    <div class="help-sidebar-title">CodeLearn Tool Help</div>
+    <div class="help-sidebar-title help-toc-title" id="toc-title">Contents</div>
+    <nav id="toc" aria-labelledby="toc-title"></nav>
+  </aside>
+
+  <main class="help-content" id="help-content">
+<h1 id="codelearn-tool-help">CodeLearn Tool Help</h1>
+<p>Learn C by reading the course, editing a working copy, building it, running it, and observing its behavior with a debugger. This guide describes the current Desktop, not a full IDE. Use trusted source folders and trusted installed tools only.</p>
+<h2 id="01-introduction">01. Introduction</h2>
+<h3 id="start-the-application">Start the application</h3>
+<p>On Windows x64, extract the downloaded archive and open the standalone CodeLearn Tool EXE. It requires an installed Microsoft Edge WebView2 Runtime; the EXE does not install it. Obtain the runtime from Microsoft's official site if needed: <code>https://developer.microsoft.com/microsoft-edge/webview2/#download-section</code>.</p>
+<p>On Linux x64, extract the download if necessary, make the AppImage executable and open it:</p>
+<pre><code class="language-sh">chmod +x &quot;./CodeLearn Tool.AppImage&quot;
+./&quot;CodeLearn Tool.AppImage&quot;
+</code></pre>
+<p>Replace the example filename with your downloaded filename. The AppImage is built on Ubuntu 24.04 x64; older systems or different graphics, libraries and FUSE environments may be incompatible. Use the supported platform and consult your distribution's AppImage support if launching fails.</p>
+<h3 id="what-is-required">What is required?</h3>
+<table>
+<thead>
+<tr>
+<th>Activity</th>
+<th>Required</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Read lessons, edit and save files</td>
+<td>No GCC or GDB</td>
+</tr>
+<tr>
+<td>Build and Run C source</td>
+<td>A selected, validated GCC</td>
+</tr>
+<tr>
+<td>Debug a C program</td>
+<td>A selected, validated GCC and GDB</td>
+</tr>
+</tbody>
+</table>
+<p>The compiler and debugger are separate installations. There is no automatic installation, execution on opening a lesson, or online account.</p>
+<h2 id="02-getting-started">02. Getting Started</h2>
+<h3 id="run-the-first-exercise">Run the first exercise</h3>
+<ol>
+<li>Launch CodeLearn and select <strong>Courses</strong>. Choose <strong>C 語言完整入門：從第一個程式到多檔實作</strong>, version 1.1, then <strong>01｜第一個 C 程式</strong>. Read the concepts and the guided example.</li>
+<li>Choose <strong>Open exercise</strong>. The editable <code>main.c</code> belongs to your working copy; the lesson text is read-only. Without GCC you can still read, edit and save.</li>
+<li>In <strong>Settings → Compiler and debugger</strong>, select <strong>Find installed tools</strong>. Review candidates and click <strong>Use GCC</strong> on a valid GCC, or follow the setup instructions in chapter 04.</li>
+<li>Return to the exercise and select <strong>Build</strong>. Check <strong>Build succeeded</strong> and review any compiler warnings. Select <strong>Run</strong>. <strong>Program output</strong> should show <code>Hello, C!</code> and exit code 0.</li>
+<li>Change the text inside the quotes in the editor, for example to <code>Hello, learner!</code>. Select <strong>Save</strong>, then <strong>Run</strong>. It builds again if needed, and displays your new text.</li>
+<li>Select <strong>Close course</strong>, then reopen the course and exercise. Your saved work is still there. If you have not saved, choose Save, Discard or Cancel when prompted.</li>
+</ol>
+<p>If Build fails, read <strong>Build output</strong> and its technical details before retrying. A failed build or save does not execute a previous binary.</p>
+<h2 id="03-interface-and-basic-concepts">03. Interface and Basic Concepts</h2>
+<h3 id="orient-yourself">Orient yourself</h3>
+<p>The header identifies the application and contains <strong>Help</strong>. The navigation switches between <strong>Courses</strong>, <strong>Projects</strong>, and <strong>Settings</strong>. Courses show chapter navigation and a Notebook with reading and exercise blocks. Projects show imported working copies. Settings controls appearance, folder locations, and tool selection. The status line shows current work; error notices can include <strong>Technical details</strong>. An open exercise or project shows file tabs, compile sources, editing controls, and results.</p>
+<table>
+<thead>
+<tr>
+<th>Concept</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Source file</td>
+<td>A C implementation, typically a <code>.c</code> file</td>
+</tr>
+<tr>
+<td>Header file</td>
+<td>Declarations, commonly in a <code>.h</code> file</td>
+</tr>
+<tr>
+<td>Workspace</td>
+<td>Your local course/project and exercise copies</td>
+</tr>
+<tr>
+<td>Breakpoint</td>
+<td>A selected source line where a debugger can pause</td>
+</tr>
+<tr>
+<td>Standard input / output</td>
+<td>Text sent to a program and text it returns</td>
+</tr>
+</tbody>
+</table>
+<p>Gray controls are not necessarily broken. A missing selected GCC disables building/running; Debug also requires GDB. While an operation, Run/Debug, or cleanup is active, conflicting controls are disabled. An unresolved close/removal can temporarily block workspace actions. Wait for completion or read the displayed error; Help is independent of ordinary working operations, but disabled while exiting the main application.</p>
+<h2 id="04-compiler-and-debugger-setup">04. Compiler and Debugger Setup</h2>
+<h3 id="discover-and-select-an-installed-tool">Discover and select an installed tool</h3>
+<p>Open <strong>Settings → Compiler and debugger</strong>. Press <strong>Find installed tools</strong>; inspect paths, versions, and validation details. A found candidate is not yet selected. Click <strong>Use GCC</strong> or <strong>Use GDB</strong> beside a usable candidate. Their selected paths are displayed and saved, then checked again at startup. GCC must compile and link a probe. GDB is checked for version and startup; Debug checks MI3 at launch.</p>
+<p>To use another trusted installation, select GCC or GDB, browse or enter the absolute executable path, press <strong>Check tool</strong>, and then explicitly use the validated candidate. If GCC is valid but GDB fails, Build and Run can still work; Debug cannot. Review errors rather than replacing tools blindly.</p>
+<h3 id="install-manually-on-linux">Install manually on Linux</h3>
+<p>If a compiler is missing, use your distribution's own package manager. For Ubuntu 24.04, open a Linux terminal. Administrator privileges are required for package installation; review the proposed changes before confirming. Install the build tools and, if needed, GDB:</p>
+<pre><code class="language-sh">sudo apt update
+sudo apt install build-essential
+sudo apt install gdb
+gcc --version
+gdb --version
+command -v gcc
+command -v gdb
+</code></pre>
+<p>Ubuntu package references: <code>https://packages.ubuntu.com/noble/build-essential</code> and <code>https://packages.ubuntu.com/noble/gdb</code>. Other distributions use different packages and package managers. Do not use the Windows MSYS2 commands on Linux. Return to Settings and validate/select the executables. Version output alone is not proof of compatibility.</p>
+<h2 id="05-windows-msys2-toolchain-setup">05. Windows MSYS2 Toolchain Setup</h2>
+<h3 id="read-only-assessment">Read-only assessment</h3>
+<p>Prefer existing working GCC/GDB. For a missing Windows toolchain, open <strong>Settings → Toolchain setup (Windows)</strong>. <strong>Check MSYS2</strong> examines the default <code>C:\msys64</code>, or enter/browse a different absolute installation root. It expects a valid UCRT64 installation with pacman, MSYS runtime, configuration and local package database. The app does not scan drives; links outside the selected root, incomplete layouts or a locked package database are rejected. Trust the installation source; this is not a signature check.</p>
+<p>The result separates installed GCC/GDB packages from previously known usable tools. A tool is checked by default only when neither a usable tool nor that installed package is known. Select GCC/GDB as needed and press <strong>Refresh package preview</strong>. Changing the path or selection invalidates the old preview. It shows package versions, resolved dependencies and existing packages (whose changes are prohibited). Its cached data may be stale; the preview cannot guarantee no removals/replacements, so there is no automatic Install action. If the database is locked, wait for the other MSYS2 operation to finish; do not delete its lock blindly. Review the error and retry.</p>
+<h3 id="manual-installation">Manual installation</h3>
+<p>Use the official MSYS2 instructions at <code>https://www.msys2.org/</code> and <code>https://www.msys2.org/docs/updating/</code>. Complete any required full MSYS2 update there first. Open an <strong>MSYS2 UCRT64</strong> terminal, not PowerShell or a MINGW64 terminal. Run only for the tools you need:</p>
+<pre><code class="language-sh">pacman -S --needed mingw-w64-ucrt-x86_64-gcc
+pacman -S --needed mingw-w64-ucrt-x86_64-gdb
+gcc --version
+gdb --version
+</code></pre>
+<p>Review pacman's proposed transactions; manual installation can change existing dependencies. Return to CodeLearn, check MSYS2 again and inspect validated candidates above. Click <strong>Use GCC</strong>/<strong>Use GDB</strong> as appropriate. The default executable paths are <code>C:\msys64\ucrt64\bin\gcc.exe</code> and <code>C:\msys64\ucrt64\bin\gdb.exe</code>; adapt for your root. CodeLearn never installs, updates, repairs, elevates privileges or changes the system PATH.</p>
+<h2 id="06-courses-and-lessons">06. Courses and Lessons</h2>
+<h3 id="built-in-c-foundations">Built-in C foundations</h3>
+<p>Choose the built-in Traditional Chinese course (English interface does not translate its text). Version 1.1 has 17 chapters, 51 reading blocks, 17 independent program blocks, 68 core practice questions, 6 optional challenges and 74 detailed solutions. Each chapter has concepts, a guided exercise, practice and review/solutions. The program block is not one editor per question. Read the text, code and any local illustrations; open the exercise only when ready to edit. Try practice questions independently before consulting the explanation.</p>
+<table>
+<thead>
+<tr>
+<th>Chapter in the course</th>
+<th>Learning objective</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>01｜第一個 C 程式</td>
+<td>Execute and change the first output program.</td>
+</tr>
+<tr>
+<td>02｜變數與資料型態</td>
+<td>Choose types for storing data.</td>
+</tr>
+<tr>
+<td>03｜運算子與型別轉換</td>
+<td>Interpret precedence and conversions.</td>
+</tr>
+<tr>
+<td>04｜標準輸入與輸出</td>
+<td>Read input and check the output.</td>
+</tr>
+<tr>
+<td>05｜條件判斷</td>
+<td>Choose a path based on a condition.</td>
+</tr>
+<tr>
+<td>06｜迴圈</td>
+<td>Trace repetition and accumulation.</td>
+</tr>
+<tr>
+<td>07｜函式與作用域</td>
+<td>Understand parameters, return values and scope.</td>
+</tr>
+<tr>
+<td>08｜陣列</td>
+<td>Process values by index.</td>
+</tr>
+<tr>
+<td>09｜字元與字串</td>
+<td>Recognize characters, strings and terminators.</td>
+</tr>
+<tr>
+<td>10｜指標基礎</td>
+<td>Understand addresses and indirect access.</td>
+</tr>
+<tr>
+<td>11｜陣列與指標的關係</td>
+<td>Compare array and pointer use.</td>
+</tr>
+<tr>
+<td>12｜結構、列舉與 typedef</td>
+<td>Organize related data with types.</td>
+</tr>
+<tr>
+<td>13｜動態記憶體</td>
+<td>Manage allocation and free memory.</td>
+</tr>
+<tr>
+<td>14｜檔案處理</td>
+<td>Open, read, write and close files.</td>
+</tr>
+<tr>
+<td>15｜標頭檔與多檔程式</td>
+<td>Distinguish declarations, implementation and separate sources.</td>
+</tr>
+<tr>
+<td>16｜系統化除錯</td>
+<td>Find logic errors by observing intermediate values.</td>
+</tr>
+<tr>
+<td>17｜綜合練習：商品清單</td>
+<td>Combine multiple files and product data.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="import-an-external-course">Import an external course</h3>
+<p>Select <strong>Import course</strong> and choose the complete trusted directory containing <code>course.json</code>. It copies the course into the workspace and checks referenced resources and manifest consistency. A duplicate course ID and version is rejected; another version has separate course/exercise copies. Paths must be valid and internal; links, junctions, special files and unsupported image references are rejected. Local PNG, JPEG, GIF and WebP can appear; raw HTML and remote images do not run or load. A course's code examples do not automatically execute. If import fails, follow the reported path/details; a failed copy or registration can leave retained data rather than listing an incomplete course.</p>
+<h2 id="07-exercises-working-copies-and-reset">07. Exercises, Working Copies, and Reset</h2>
+<p>Click <strong>Open exercise</strong> to edit its supplied source files. First opening creates a separate student copy; reopening preserves saved changes. The original course material is not edited. Each version and exercise is independent.</p>
+<p><strong>Reset exercise overwrites the supplied files in the current exercise with originals from that same course version.</strong> Save a backup outside the workspace before resetting if you want to preserve your changes. Extra files and other exercises stay untouched; a multi-file reset can partially complete before reporting failure. It does not promise transaction recovery.</p>
+<p>Try changing chapter 01's message, saving, running, and then resetting the exercise. After confirmation, reopen/run to see <code>Hello, C!</code> again. A saved change in another chapter is unaffected. Reset is unavailable while an operation or program is busy or cleaning up; wait and read any error. If reset fails, inspect the files instead of assuming all were restored.</p>
+<h2 id="08-importing-and-using-projects">08. Importing and Using Projects</h2>
+<h3 id="course-or-project">Course or project?</h3>
+<p>Courses have structured content and defined exercises; projects are ordinary C source folders. In <strong>Projects</strong>, select <strong>Import project</strong> and a complete folder. CodeLearn copies it; subsequent edits do not write back to the external source. Select the imported project by name (use distinct names for distinct projects). An existing same-name copy is not overwritten. Paths, UTF-8 and file format restrictions apply; symbolic links, Windows junctions and special files are not accepted.</p>
+<h3 id="two-small-project-examples">Two small project examples</h3>
+<p>Make a trusted test directory <code>Hello</code> with one file <code>main.c</code>:</p>
+<pre><code class="language-c">#include &lt;stdio.h&gt;
+int main(void) {
+    puts(&quot;Hello, project!&quot;);
+    return 0;
+}
+</code></pre>
+<p>Import Hello, choose it, and Build/Run. A single C file is selected automatically. Expect <code>Hello, project!</code> and exit code 0.</p>
+<p>For a multi-file project, create a new <code>Calculator</code> folder with the following three files.</p>
+<p><code>calculator.h</code>:</p>
+<pre><code class="language-c">#ifndef CALCULATOR_H
+#define CALCULATOR_H
+int add(int a, int b);
+#endif
+</code></pre>
+<p><code>calculator.c</code>:</p>
+<pre><code class="language-c">#include &quot;calculator.h&quot;
+int add(int a, int b) {
+    return a + b;
+}
+</code></pre>
+<p><code>main.c</code>:</p>
+<pre><code class="language-c">#include &lt;stdio.h&gt;
+#include &quot;calculator.h&quot;
+int main(void) {
+    printf(&quot;%d\n&quot;, add(2, 3));
+    return 0;
+}
+</code></pre>
+<p>Import Calculator and choose the sources as described in chapter 10. The program prints <code>5</code>. Neither Makefile/CMake nor multiple build targets are supported. If import fails, check the selected directory, names and links; the external folder remains unchanged.</p>
+<h2 id="09-editing-and-saving-files">09. Editing and Saving Files</h2>
+<p>Select a file tab to edit a UTF-8 source or header in the Monaco editor. Use Ctrl+F to find text. Selecting a file for editing does not change compile sources. Each tab retains its unsaved buffer.</p>
+<p><strong>Save</strong> saves all modified tabs in the open unit. <strong>Reload file</strong> reloads the selected file after handling its unsaved edits. If the disk content was changed externally, Save reports the conflict; your unsaved buffer remains available. Back up your changes before using Reload and compare against the external file. A save can partially succeed across multiple tabs; check each affected file and correct the cause before retrying. Save, Discard and Cancel protect unsaved work before leaving the unit. Discard means losing the affected unsaved changes; Cancel retains them.</p>
+<p>During Run the editor is read-only. Editing during Debug requests Stop and retains the edit while cleanup completes. Do not assume stopping reverses the program's effects.</p>
+<h2 id="10-compile-sources-and-build">10. Compile Sources and Build</h2>
+<p>A course exercise has predefined sources. For Calculator in <strong>Projects → Compile sources</strong>, choose <code>main.c</code> as <strong>Main C file</strong>, <code>calculator.c</code> in <strong>Additional C files</strong>, and the project root in <strong>Include folders</strong>. The header is included, not compiled as a separate translation unit. Select Build; the application saves modified files, invokes GCC, and reports success or failure. On success, Run should print <code>5</code>; if you omit the implementation source, a linker error is expected. Restore it and build again.</p>
+<p>Read <strong>Build output</strong>, warning and error messages, and technical details. A warning can accompany a successful build. Correct and save the affected sources before retrying. Source files, selected GCC, compile settings, active unit or workspace changes invalidate the current result. There is no complete dependency watcher for indirectly included headers; manually Build after editing an indirect header. A failed latest build cannot be replaced with an older binary.</p>
+<h2 id="11-running-programs-and-handling-input-and-output">11. Running Programs and Handling Input and Output</h2>
+<p>Select Run or Debug to save the current unit and automatically build if there is no valid result. If saving or compiling fails, execution does not start. Open <strong>Standard input</strong> and enter all required input <em>before</em> Run. The program receives that text once, then input closes. There is no interactive terminal or real-time Run output stream.</p>
+<p>Use chapter <strong>04｜標準輸入與輸出</strong>: open its exercise with original source, enter:</p>
+<pre><code class="language-text">10 20
+</code></pre>
+<p>Run: <code>Sum: 30</code>, exit code 0. Try <code>abc</code> instead; <code>Invalid input</code>, exit code 1. The output and standard error are shown separately after completion; an exit code other than zero is a program result, not necessarily an application error.</p>
+<p>Only one Run/Debug session is allowed. Run limits execution to 30 seconds and combined stdout/stderr to 25 MiB. <strong>Stop</strong> requests termination; wait for the final status and cleanup. Runtime working files may disappear when a compilation is discarded; the app has no runtime input-file picker. The program has ordinary OS access. Stop and timeout do not undo writes or other side effects.</p>
+<h2 id="12-debugging-and-inspecting-variables">12. Debugging and Inspecting Variables</h2>
+<p>Select a valid GCC and GDB. Open chapter <strong>16｜系統化除錯</strong>. With the original file Run prints <code>Observed total: 15</code>. Click beside a line number in <code>total_values</code> to set a breakpoint (for example, at the accumulation), then select <strong>Debug</strong>. The debugger first pauses at <code>main</code>. <strong>Continue</strong> reaches the breakpoint. <strong>Step into</strong> enters a called function, <strong>Step over</strong> advances without stepping into a call, <strong>Step out</strong> returns to the caller, and <strong>Pause</strong> requests a stop while running. Click the glyph margin to remove/change breakpoints while paused.</p>
+<p>At <code>total += values[i] + 1;</code>, observe <code>i</code> and <code>total</code> in <strong>Variables</strong>. Step past the statement at the matching observation point on each iteration. The values 2, 4, 6 cause totals 3, 8, 15. <strong>Call stack</strong> lists available frames; choose one to see its variables, arguments and source when available. A value may be unavailable outside its scope; this does not mean zero.</p>
+<p>Stop and wait for cleanup. Remove the extra <code>+ 1</code> from your working copy (not the original course). Save and Run; the corrected sums are 2, 6, 12 and final output <code>Observed total: 12</code>, exit code 0. Use <strong>Program output</strong> and <strong>Debugger messages</strong> to distinguish program data and debugger diagnostics. If GDB cannot start, inspect its selected path and technical details; do not keep retrying an invalid debugger. Editing during Debug stops the session and retains the edit.</p>
+<h2 id="13-workspace-and-temporary-files">13. Workspace and Temporary Files</h2>
+<p>In <strong>Settings → Workspace and temporary files</strong>, view the resolved paths. The default learning data folder is <code>LearningWorkspace</code> under the platform application data directory (Windows normally Roaming AppData, Linux normally XDG data home, within the application identifier); <code>CodeLearnTemp</code> is under the application cache directory (Windows Local AppData, Linux XDG cache home). Use the displayed resolved values, as platform settings can redirect these locations. Workspace contains catalog, original imported copies and student/project copies; Temp stores compile artifacts and runtime temporary work. Settings are separate in the application configuration directory.</p>
+<p>Use <strong>Browse</strong> or enter an absolute workspace/temporary folder. <strong>Use default</strong> stages the default; <strong>Apply folders</strong> actually changes settings. The two roots cannot overlap or alias each other. Save/discard/cancel any open edits before applying. Changing roots does not copy, move or clear the old data; change back to access it. Tool and appearance selections are independent. Resolve invalid paths rather than assuming an automatic fallback.</p>
+<p>Close the app before backing up the <em>entire</em> workspace, including catalog and student files. Do not delete an active temporary directory or treat it as persistent project storage.</p>
+<h2 id="14-closing-removing-and-protecting-your-work">14. Closing, Removing, and Protecting Your Work</h2>
+<table>
+<thead>
+<tr>
+<th>Action</th>
+<th>Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Close course / Close project</td>
+<td>Returns to that page's welcome screen; retains saved work and settings.</td>
+</tr>
+<tr>
+<td>Reset exercise</td>
+<td>Overwrites the current exercise's supplied files; keeps extra files and other exercises.</td>
+</tr>
+<tr>
+<td>Remove</td>
+<td>Permanently deletes registered workspace copies and their saved work/settings.</td>
+</tr>
+<tr>
+<td>Close the app (X)</td>
+<td>Stops active Run/Debug, waits for cleanup, protects unsaved work, then exits with Help.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Remove is permanent.</strong> Use the Remove button beside an imported course or project, check the name, version and workspace copy path in the confirmation. For a course this deletes its course copy and all its student exercise copies; for a project, its copy and compile settings. The original external source is unchanged. The current built-in course/version is protected; old versions can be removed. Cancel is the default. Back up first, save or discard target edits, and wait for busy/cleanup to finish. A missing registered copy is identified; confirm only if you intend to remove the remaining registered data.</p>
+<p>A failed or partly cleaned removal can report retained paths; inspect them. If the result is unknown, <strong>Retry checking the workspace</strong> only refreshes the list, not repeats deletion. Already-open files from another item can still be edited and saved while other workspace actions are blocked. Reimporting creates fresh copies; it does not recover deleted edits.</p>
+<p>Choose <strong>Close course</strong> or <strong>Close project</strong> to return to its welcome page without deleting anything or closing the app. If the reply is lost and the close cannot be confirmed, <strong>Retry closing</strong> repeats only the authorized close, not unrelated saves/navigation or removal. Main window X follows the existing Stop/wait/cleanup flow. With unresolved cleanup, <strong>Keep open</strong> or <strong>Close anyway</strong>; then <strong>Save</strong>, <strong>Discard</strong>, or <strong>Cancel</strong> for unsaved work. If removal remains unknown, an additional confirmation is required. Cancel keeps your work and Help open; a stopped program does not restart. Review saved content on reopening; do not force quit unless you understand the risk, as an OS termination bypasses these protections.</p>
+<h2 id="15-language-appearance-and-help">15. Language, Appearance, and Help</h2>
+<p>In <strong>Settings → Appearance</strong>, select English or Traditional Chinese and System, Light or Dark. The default language is Traditional Chinese for a detected Traditional Chinese system locale, otherwise English. Theme initially follows the system. Both choices are saved independently; if storage fails, expect a session-only warning. Main UI changes immediately, but Monaco built-in menus/search use the startup language; restart to update them. The course, source and raw tool/program output are not translated.</p>
+<p>Select <strong>Help</strong> at the top right. This opens the local handbook in a separate resizable window without changing the selected page, saved or unsaved editing state, or active operation. Use Contents to jump to a heading; its active section highlights as you read. Copy a code block with its Copy button. If copying fails, the button reports failure; select the text manually. Closing Help does not stop a program or debugger. Reopening while it is already displayed focuses that window and retains reading position if language/theme are unchanged.</p>
+<p>Changing appearance in the main app does not reload the open Help. Click Help again to apply the new language or theme preference. There is no separate preference or language switch in Help. System theme follows the system; closing and reopening does not promise to restore scroll position.</p>
+<h2 id="16-frequently-asked-questions-and-troubleshooting">16. Frequently Asked Questions and Troubleshooting</h2>
+<table>
+<thead>
+<tr>
+<th>Symptom</th>
+<th>What to check</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>App will not launch</td>
+<td>Platform architecture and WebView2 on Windows, compatibility/executable permission/FUSE on Linux. Obtain the appropriate build from a trusted source.</td>
+</tr>
+<tr>
+<td>MSYS2 check fails</td>
+<td>Installation root, UCRT64, local database and lock; finish other package work first, follow official instructions and retry.</td>
+</tr>
+<tr>
+<td>Tool found but Build/Debug unavailable</td>
+<td>Validate and explicitly select GCC/GDB. Review version/startup/compile details; GCC may work while GDB fails.</td>
+</tr>
+<tr>
+<td>Import rejected</td>
+<td>Complete folder and manifest (course), unique ID/version or project name, readable internal files; no links/junctions/special entries.</td>
+</tr>
+<tr>
+<td>Exercise reset did not complete</td>
+<td>Back up files, wait for idle, inspect reported partial failure and compare originals before retrying.</td>
+</tr>
+<tr>
+<td>Cannot save / Reload requested</td>
+<td>UTF-8, external changes, permissions and file path. Preserve unsaved text before discarding/reloading.</td>
+</tr>
+<tr>
+<td>Build fails / incorrect result</td>
+<td>Check correct main/additional source and include folders, compiler output, save failures and indirect headers; Build again.</td>
+</tr>
+<tr>
+<td>Run waits or invalid input</td>
+<td>Enter all input before Run, including needed newlines. It is not interactive; read outcome, stderr and exit code.</td>
+</tr>
+<tr>
+<td>Debug cannot pause/inspect</td>
+<td>Valid GDB and source breakpoint, pause first, choose the correct stack frame; unavailable values may be out of scope.</td>
+</tr>
+<tr>
+<td>Workspace unavailable</td>
+<td>Inspect resolved roots, permissions and overlap; set valid absolute paths and apply. Switching folders does not move data.</td>
+</tr>
+<tr>
+<td>Remove/close outcome unknown</td>
+<td>Review retained path/errors; retry checking workspace or retry closing as appropriate. Do not repeat deletion blindly.</td>
+</tr>
+<tr>
+<td>Cannot exit / cleanup warning</td>
+<td>Wait for completion; use Keep open if unsure. Save edits and inspect cleanup errors before confirming.</td>
+</tr>
+<tr>
+<td>Language or theme unchanged</td>
+<td>Check Appearance and storage warning; restart for Monaco menus, press Help again to update its preference.</td>
+</tr>
+<tr>
+<td>Help does not open / Copy fails</td>
+<td>Read localized technical details and retry when main app is not closing. Use manual text selection if clipboard access is denied.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="17-limitations-safety-and-privacy">17. Limitations, Safety, and Privacy</h2>
+<p>Student code runs with normal operating-system permissions; this is not a security sandbox. Trust the code, external course/project folder and GCC/GDB installation. Validation checks functionality, not whether an executable is safe. Processes can modify files or contact networks according to OS permissions. Stop, timeouts and packaging do not reverse side effects. Back up important work and avoid running untrusted code.</p>
+<p>The app stores files and preferences locally; it has no built-in telemetry, cloud synchronization, accounts, grading, progress tracking or permanent program history. Program output and input are not uploaded by the application. Do not share personal files or raw diagnostic paths unknowingly.</p>
+<table>
+<thead>
+<tr>
+<th>Boundary</th>
+<th>Current support</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Platforms</td>
+<td>Windows x64 standalone EXE; Linux x64 AppImage (Ubuntu 24.04 build baseline)</td>
+</tr>
+<tr>
+<td>Language and builds</td>
+<td>C, GCC, one program target; no Makefile/CMake integration</td>
+</tr>
+<tr>
+<td>Run</td>
+<td>One session, 30 seconds, combined 25 MiB output; input sent once, no interactive terminal or live stream</td>
+</tr>
+<tr>
+<td>Debug</td>
+<td>External GDB, MI3, inspect paused variables/frames</td>
+</tr>
+<tr>
+<td>Data</td>
+<td>Local copies; reset and remove may overwrite/delete specified data; no crash-safe transaction guarantee</td>
+</tr>
+<tr>
+<td>Help</td>
+<td>Bundled, offline, two languages; follows main preference on opening; no remote resources</td>
+</tr>
+</tbody>
+</table>
+  </main>
+
+  <script>
+    (function () {
+      var isTraditionalChinese =
+        document.documentElement.lang.toLowerCase() === "zh-tw";
+
+      var strings = isTraditionalChinese
+        ? {
+            contents: "\u7ae0\u7bc0\u5c0e\u89bd",
+            copy: "\u8907\u88fd",
+            copied: "\u5df2\u8907\u88fd",
+            copyFailed: "\u8907\u88fd\u5931\u6557"
+          }
+        : {
+            contents: "Contents",
+            copy: "Copy",
+            copied: "Copied",
+            copyFailed: "Copy failed"
+          };
+
+      document.getElementById("toc-title").textContent = strings.contents;
+      if (isTraditionalChinese) {
+        document.querySelector(".help-sidebar-title").textContent = "CodeLearn Tool 使用說明";
+      }
+      function buildTableOfContents() {
+        var toc = document.getElementById("toc");
+        if (!toc) return;
+
+        var headings = document.querySelectorAll(
+          "#help-content h2[id], #help-content h3[id]"
+        );
+        var fragment = document.createDocumentFragment();
+
+        headings.forEach(function (heading) {
+          var link = document.createElement("a");
+          link.href = "#" + heading.id;
+          link.textContent = heading.textContent;
+          if (heading.tagName === "H3") {
+            link.className = "level-3";
+          }
+          fragment.appendChild(link);
+        });
+
+        toc.appendChild(fragment);
+      }
+
+      function wrapCodeBlocks() {
+        document.querySelectorAll("#help-content pre").forEach(
+          function (pre) {
+            if (pre.closest(".code-wrapper")) return;
+
+            var wrapper = document.createElement("div");
+            wrapper.className = "code-wrapper";
+            pre.parentNode.insertBefore(wrapper, pre);
+            wrapper.appendChild(pre);
+
+            var button = document.createElement("button");
+            button.type = "button";
+            button.className = "copy-btn";
+            button.textContent = strings.copy;
+            var copyRequest = 0;
+            var resetTimer;
+            button.addEventListener("click", async function () {
+              var request = ++copyRequest;
+              clearTimeout(resetTimer);
+              var result = strings.copyFailed;
+              try {
+                if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+                  await navigator.clipboard.writeText(pre.innerText);
+                  result = strings.copied;
+                }
+              } catch (error) {
+                // A rejected clipboard request is not a successful copy.
+              }
+              // A slower previous request must not change the latest feedback.
+              if (request !== copyRequest) return;
+              button.textContent = result;
+              resetTimer = setTimeout(function () {
+                button.textContent = strings.copy;
+              }, 1600);
+            });
+            wrapper.appendChild(button);
+          }
+        );
+      }
+
+      function observeActiveSection() {
+        var tocLinks = document.querySelectorAll("#toc a");
+        if (!tocLinks.length) return;
+
+        // Use the last heading that has reached the reading line. Multiple
+        // intersecting headings must not displace a just-clicked chapter.
+        var scheduled = false;
+        function update() {
+          scheduled = false;
+          var active = headings[0];
+          headings.forEach(function (heading) {
+            if (heading.getBoundingClientRect().top <= 32) active = heading;
+          });
+          if (window.scrollY > 0 &&
+              window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2) {
+            active = headings[headings.length - 1];
+          }
+          tocLinks.forEach(function (link) {
+            link.classList.toggle("active", link.getAttribute("href") === "#" + active.id);
+          });
+        }
+        function schedule() {
+          if (!scheduled) {
+            scheduled = true;
+            requestAnimationFrame(update);
+          }
+        }
+        window.addEventListener("scroll", schedule, { passive: true });
+        window.addEventListener("resize", schedule);
+        window.addEventListener("hashchange", schedule);
+        update();
+      }
+
+      var headings = document.querySelectorAll(
+        "#help-content h2[id], #help-content h3[id]"
+      );
+      buildTableOfContents();
+      wrapCodeBlocks();
+      observeActiveSection();
+    })();
+  </script>
+</body>
+</html>

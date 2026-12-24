@@ -101,7 +101,9 @@
 body { margin: 0; min-width: 320px; }
 main { width: min(1560px, calc(100% - 32px)); margin: 0 auto; padding: 28px 0 40px; }
 header { display: flex; align-items: center; gap: 16px; margin-bottom: 28px; }
-.mark { width: 52px; height: 52px; object-fit: contain; }
+header > div { min-width: 0; }
+.help-button { margin-left: auto; flex: 0 0 auto; white-space: nowrap; }
+.mark { flex-shrink: 0; width: 52px; height: 52px; object-fit: contain; }
 h1 { margin: 0; font-size: 26px; }
 h2 { margin: 0; font-size: 19px; }
 h3 { margin: 0; font-size: 16px; }
@@ -137,6 +139,8 @@ code { overflow-wrap: anywhere; }
 .error { background: var(--error-background); color: var(--error); }
 .success { background: var(--success-background); color: var(--success); }
 @media (max-width: 680px) {
+  header { gap: 10px; flex-wrap: wrap; }
+  header > div { flex: 1 1 140px; }
   main { width: calc(100% - 24px); padding: 20px 0; }
   .files { grid-template-columns: 1fr; }
   .panel-title { align-items: flex-start; flex-direction: column; gap: 4px; }

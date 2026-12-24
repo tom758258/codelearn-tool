@@ -23,7 +23,7 @@ const emptyCompile = (): CompileState => ({ targets: { primary: null, additional
 const dirty = (doc: OpenDocument) => doc.value !== doc.content
 
 function App() {
-  const { t, locale } = useI18n()
+  const { t, locale, theme } = useI18n()
   const [page, setPage] = useState<'Courses' | 'Projects' | 'Settings'>('Courses')
   const [settings, setSettings] = useState<Settings | null>(null)
   const [library, setLibrary] = useState<Library>({ courses: [], projects: [], workspace_token: "", protected_courses: [], missing_copies: [] })
@@ -39,6 +39,11 @@ function App() {
   const [compilation, setCompilation] = useState<CompileState>(emptyCompile)
   const [busy, setBusy] = useState(true)
   const [closing, setClosing] = useState(false)
+  const [appClosing, setAppClosing] = useState(false)
+  const [helpError, setHelpError] = useState<DisplayMessage | ''>('')
+  const appClosePending = useRef(false)
+  const helpRequest = useRef(0)
+  const helpQueue = useRef<Promise<void>>(Promise.resolve())
   const [activity, setActivity] = useState<DisplayMessage | ''>('Loading…')
   const [error, setError] = useState<DisplayMessage | ''>('')
   const [message, setMessage] = useState<MessageKey | ''>('')
@@ -448,11 +453,26 @@ function App() {
       setBreakpoints(points => exists ? points.filter(point => point.file !== file || point.line !== line) : [...points, { file, line }])
     })().catch(() => {})
   }
+  function openHelp() {
+    if (appClosePending.current) return
+    const request = ++helpRequest.current
+    setHelpError('')
+    // Preserve preference order even if calls are scheduled on different
+    // native blocking threads. Do not replay a superseded queued request.
+    helpQueue.current = helpQueue.current.then(async () => {
+      if (appClosePending.current || request !== helpRequest.current) return
+      try { await invoke('open_help', { locale, theme }) }
+      catch (cause) {
+        if (request === helpRequest.current) setHelpError(errorMessage(cause, 'Cannot open Help.'))
+      }
+    })
+  }
   closeAction.current = () => {
     if (closePending.current) return
     const session = activeSession.current
     if (operating.current && !session) { setError('Please wait for the current operation to finish before closing.'); return }
     closePending.current = true; setClosing(true)
+    appClosePending.current = true; setAppClosing(true)
     void (async () => {
       let ownsOperation = false
       try {
@@ -489,6 +509,7 @@ function App() {
       finally {
         if (ownsOperation) { operating.current = false; setActivity('') }
         closePending.current = false; setClosing(false)
+        appClosePending.current = false; setAppClosing(false)
       }
     })()
   }
@@ -568,9 +589,10 @@ function App() {
   }
 
   return <main>
-    <header><img className="mark" src={codelearnIcon} alt="" /><div><h1>CodeLearn Tool</h1><p>{t("Read, write, and explore C.")}</p></div></header>
+    <header><img className="mark" src={codelearnIcon} alt="" /><div><h1>CodeLearn Tool</h1><p>{t("Read, write, and explore C.")}</p></div><button className="help-button" disabled={appClosing} onClick={() => void openHelp()}>{t("Help")}</button></header>
     <nav className="main-nav" aria-label={t("Main navigation")}>{(['Courses', 'Projects', 'Settings'] as const).map(item => <button key={item} aria-current={page === item ? 'page' : undefined} disabled={locked} onClick={() => switchPage(item)}>{t(item)}</button>)}</nav>
     <div role="status" className="activity">{activity ? messageText(activity, t) : message ? t(message) : null}</div>
+    {helpError && <div role="alert" className="error">{messageText(helpError, t)}{messageDetails(helpError) && <details open={locale === 'en'}><summary>{t('Technical details')}</summary><pre>{messageDetails(helpError)}</pre></details>}</div>}
     {error && <div role="alert" className="error">{messageText(error, t)} {typeof error !== 'string' && error.details && <details open={locale === 'en' || error.key === 'Item removed, but some workspace data could not be deleted.' || error.key === 'Cannot remove course or project.' || error.key === 'Removal failed and not all workspace data could be restored. Inspect the retained locations.' || error.key === 'Item is no longer registered. The removal reply was lost; check the workspace for retained data.'}><summary>{t('Technical details')}</summary><pre>{error.details}</pre></details>}</div>}
     {unitCloseNotice && <div role="alert" className="error">{messageText(unitCloseNotice, t)}
       {messageDetails(unitCloseNotice) && <details open><summary>{t('Technical details')}</summary><pre>{messageDetails(unitCloseNotice)}</pre></details>}

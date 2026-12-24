@@ -9,7 +9,13 @@ mod workspace;
 
 use codelearn_tool_core::{build, toolchain};
 use compile::{Desktop, DesktopState, Document, Targets, ToolKind, View, lock};
-use std::{path::PathBuf, sync::Mutex};
+use std::{
+    path::PathBuf,
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 use tauri::Manager;
 use workspace::{
     Course, LibraryView, Preferences, RemovalKind, RemovalResult, Result, Settings, Unit, UnitKey,
@@ -322,6 +328,108 @@ async fn debug_action(app: tauri::AppHandle, id: String, action: debug::Action) 
     .map_err(|e| e.to_string())?
 }
 
+static MAIN_DESTROYED: AtomicBool = AtomicBool::new(false);
+
+fn owns_session(label: &str) -> bool {
+    label == "main"
+}
+
+// Called only after actual main-window destruction. If the platform cannot
+// destroy Help, exit the already-approved application rather than leave an
+// orphan Help-only process. Never use this on a cancellable close request.
+fn close_orphan_help(app: &tauri::AppHandle) {
+    if let Some(help) = app.get_webview_window("help")
+        && help.destroy().is_err()
+    {
+        app.exit(0);
+    }
+}
+
+fn help_url(locale: &str, theme: &str) -> Result<tauri::WebviewUrl> {
+    let page = match locale {
+        "en" => "desktop.html",
+        "zh-TW" => "desktop.zh-TW.html",
+        _ => return Err("Help language must be en or zh-TW".into()),
+    };
+    match theme {
+        "system" | "light" | "dark" => Ok(tauri::WebviewUrl::App(
+            format!("help/{page}?theme={theme}").into(),
+        )),
+        _ => Err("Help theme must be system, light, or dark".into()),
+    }
+}
+
+fn help_navigation_target(
+    main_url: &tauri::Url,
+    current_url: &tauri::Url,
+    url: &tauri::WebviewUrl,
+) -> Result<Option<tauri::Url>> {
+    let tauri::WebviewUrl::App(path) = url else {
+        return Err("Help requires an application asset".to_owned());
+    };
+    let target = main_url
+        .join(&format!("/{}", path.to_string_lossy()))
+        .map_err(|error| error.to_string())?;
+    // Do not reload the current page merely to focus Help: retain its chapter.
+    // url::Origin is opaque for Linux's tauri:// scheme; comparing opaque
+    // origins would reload even the same page on every click.
+    Ok((current_url.scheme() != target.scheme()
+        || current_url.host_str() != target.host_str()
+        || current_url.port_or_known_default() != target.port_or_known_default()
+        || current_url.path() != target.path()
+        || current_url.query() != target.query())
+    .then_some(target))
+}
+
+#[tauri::command]
+async fn open_help(app: tauri::AppHandle, locale: String, theme: String) -> Result<()> {
+    let title = if locale == "zh-TW" {
+        "CodeLearn Tool 使用說明"
+    } else {
+        "CodeLearn Tool Help"
+    };
+    let url = help_url(&locale, &theme)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        static HELP_WINDOW: Mutex<()> = Mutex::new(());
+        let _guard = HELP_WINDOW.lock().map_err(|error| error.to_string())?;
+        if MAIN_DESTROYED.load(Ordering::Acquire) || app.get_webview_window("main").is_none() {
+            return Err("Main window is unavailable".into());
+        }
+        if let Some(window) = app.get_webview_window("help") {
+            let main_url = app
+                .get_webview_window("main")
+                .ok_or("Main window is unavailable")?
+                .url()
+                .map_err(|error| error.to_string())?;
+            let current_url = window.url().map_err(|error| error.to_string())?;
+            if let Some(target) = help_navigation_target(&main_url, &current_url, &url)? {
+                window.navigate(target).map_err(|error| error.to_string())?;
+            }
+            window.set_title(title).map_err(|error| error.to_string())?;
+            window.show().map_err(|error| error.to_string())?;
+            window.set_focus().map_err(|error| error.to_string())?;
+        } else {
+            tauri::WebviewWindowBuilder::new(&app, "help", url)
+                .title(title)
+                .inner_size(1200.0, 800.0)
+                .resizable(true)
+                .prevent_overflow()
+                .build()
+                .map_err(|error| error.to_string())?;
+        }
+        // A main-window destruction can race with window creation. Its event
+        // cannot take this blocking lock (building schedules GUI-thread work).
+        // Whichever side observes the completed creation removes the orphan.
+        if MAIN_DESTROYED.load(Ordering::Acquire) || app.get_webview_window("main").is_none() {
+            close_orphan_help(&app);
+            return Err("Main window is unavailable".into());
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -335,6 +443,15 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            // Help's X is independent of program and debugger ownership.
+            if !owns_session(window.label()) {
+                return;
+            }
+            if let tauri::WindowEvent::Destroyed = event {
+                MAIN_DESTROYED.store(true, Ordering::Release);
+                close_orphan_help(window.app_handle());
+                return;
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event
                 && (window.state::<DesktopState>().run_control.stop()
                     | window.state::<DesktopState>().debug_control.stop(None))
@@ -345,38 +462,136 @@ fn main() {
                 api.prevent_close();
             }
         })
-        .invoke_handler(tauri::generate_handler![
-            get_workspace_settings,
-            get_library,
-            import_learning,
-            remove_learning,
-            ensure_builtin_course,
-            get_course,
-            get_course_content,
-            get_course_image,
-            open_unit,
-            reset_exercise,
-            restore_toolchains,
-            apply_workspace_settings,
-            read_authored_file,
-            save_authored_file,
-            set_editor_dirty,
-            get_compile_state,
-            prepare_close,
-            set_compile_targets,
-            discover_toolchains,
-            assess_toolchain_setup,
-            validate_toolchain,
-            select_toolchain,
-            compile_sources,
-            run_program,
-            stop_run,
-            get_run_state,
-            debug_program,
-            stop_debug,
-            get_debug_state,
-            debug_action,
-        ])
+        .invoke_handler(|invoke| {
+            if !owns_session(invoke.message.webview().label()) {
+                invoke
+                    .resolver
+                    .reject("Only the main window may invoke application commands");
+                return true;
+            }
+            let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
+                get_workspace_settings,
+                get_library,
+                import_learning,
+                remove_learning,
+                ensure_builtin_course,
+                get_course,
+                get_course_content,
+                get_course_image,
+                open_unit,
+                reset_exercise,
+                restore_toolchains,
+                apply_workspace_settings,
+                read_authored_file,
+                save_authored_file,
+                set_editor_dirty,
+                get_compile_state,
+                prepare_close,
+                set_compile_targets,
+                discover_toolchains,
+                assess_toolchain_setup,
+                validate_toolchain,
+                select_toolchain,
+                compile_sources,
+                run_program,
+                stop_run,
+                get_run_state,
+                debug_program,
+                stop_debug,
+                get_debug_state,
+                debug_action,
+                open_help,
+            ];
+            handler(invoke)
+        })
         .run(tauri::generate_context!())
         .expect("failed to run CodeLearn Tool");
+}
+
+#[cfg(test)]
+mod help_tests {
+    use super::{help_navigation_target, help_url, owns_session};
+
+    #[test]
+    fn only_main_owns_session_and_application_commands() {
+        assert!(owns_session("main"));
+        assert!(!owns_session("help"));
+        assert!(!owns_session("other"));
+    }
+
+    #[test]
+    fn help_url_accepts_only_bundled_pages_and_supported_themes() {
+        for (locale, page) in [("en", "desktop.html"), ("zh-TW", "desktop.zh-TW.html")] {
+            for theme in ["system", "light", "dark"] {
+                assert_eq!(
+                    help_url(locale, theme).unwrap(),
+                    tauri::WebviewUrl::App(format!("help/{page}?theme={theme}").into())
+                );
+            }
+        }
+        for locale in ["", "zh-CN", "../index.html", "en?x=1"] {
+            assert!(help_url(locale, "light").is_err());
+        }
+        for theme in ["", "auto", "Dark", "light&url=https://example.com"] {
+            assert!(help_url("en", theme).is_err());
+        }
+    }
+
+    #[test]
+    fn help_tauri_scheme_preserves_fragment_and_validates_host() {
+        let main = tauri::Url::parse("tauri://localhost/").unwrap();
+        let page =
+            tauri::Url::parse("tauri://localhost/help/desktop.zh-TW.html?theme=system#chapter")
+                .unwrap();
+        let requested = help_url("zh-TW", "system").unwrap();
+        assert!(
+            help_navigation_target(&main, &page, &requested)
+                .unwrap()
+                .is_none()
+        );
+        let other =
+            tauri::Url::parse("tauri://other/help/desktop.zh-TW.html?theme=system").unwrap();
+        assert_eq!(
+            help_navigation_target(&main, &other, &requested)
+                .unwrap()
+                .unwrap()
+                .as_str(),
+            "tauri://localhost/help/desktop.zh-TW.html?theme=system"
+        );
+    }
+
+    #[test]
+    fn help_existing_window_updates_only_when_language_or_theme_changes() {
+        let main = tauri::Url::parse("http://tauri.localhost/index.html").unwrap();
+        let current =
+            tauri::Url::parse("http://tauri.localhost/help/desktop.html?theme=dark#chapter")
+                .unwrap();
+        assert!(
+            help_navigation_target(&main, &current, &help_url("en", "dark").unwrap())
+                .unwrap()
+                .is_none()
+        );
+        for (locale, theme, expected) in [
+            ("zh-TW", "dark", "desktop.zh-TW.html?theme=dark"),
+            ("en", "light", "desktop.html?theme=light"),
+            ("en", "system", "desktop.html?theme=system"),
+        ] {
+            assert_eq!(
+                help_navigation_target(&main, &current, &help_url(locale, theme).unwrap())
+                    .unwrap()
+                    .unwrap()
+                    .as_str(),
+                format!("http://tauri.localhost/help/{expected}")
+            );
+        }
+        let external =
+            tauri::Url::parse("https://example.com/help/desktop.html?theme=dark").unwrap();
+        assert_eq!(
+            help_navigation_target(&main, &external, &help_url("en", "dark").unwrap())
+                .unwrap()
+                .unwrap()
+                .origin(),
+            main.origin()
+        );
+    }
 }
