@@ -1,0 +1,576 @@
+CodeLearn Tool - Third-Party Notices
+
+CodeLearn Tool itself is licensed under the MIT License (see LICENSE).
+Third-party components retain their respective copyright and license terms.
+
+Principal runtime dependencies
+------------------------------
+Monaco Editor 0.57.0 - MIT
+  https://github.com/microsoft/monaco-editor
+  Exact package LICENSE and ThirdPartyNotices.txt:
+    licenses/monaco-editor-0.57.0/LICENSE
+    licenses/monaco-editor-0.57.0/ThirdPartyNotices.txt
+  The local editor, worker and locale resources are imported from the package.
+  Its notice includes upstream subcomponents with separate terms.
+
+React, React DOM and scheduler - MIT
+  https://github.com/facebook/react
+react-markdown and its Markdown parsing dependencies - individual terms below
+  https://github.com/remarkjs/react-markdown
+Tauri and its Rust/JavaScript plugin/API packages - individual terms below
+  https://github.com/tauri-apps/tauri
+  https://github.com/tauri-apps/plugins-workspace
+pulldown-cmark - MIT
+  https://github.com/pulldown-cmark/pulldown-cmark
+Core uses same-file, tempfile and platform process/filesystem bindings.
+Desktop additionally uses Serde, serde_json and percent-encoding.
+Exact versions/terms for these and their dependency graphs appear below.
+
+MPL-covered Rust crates
+-----------------------
+The dependency graph includes MPL-2.0 crates (not relicensed under MIT).
+The versioned packages and corresponding sources are:
+  cssparser 0.38.0: https://crates.io/crates/cssparser/0.38.0
+    licenses/dependency-texts-06.txt #fab3dd6bdab2
+  cssparser-macros 0.7.1: https://crates.io/crates/cssparser-macros/0.7.1
+    licenses/dependency-texts-06.txt #fab3dd6bdab2
+  dtoa-short 0.3.5: https://crates.io/crates/dtoa-short/0.3.5
+    licenses/dependency-texts-01.txt #1f256ecad192
+  option-ext 0.2.0: https://crates.io/crates/option-ext/0.2.0
+    licenses/dependency-texts-03.txt #66a3107d5ad6
+  selectors 0.41.0: https://crates.io/crates/selectors/0.41.0
+    licenses/dependency-texts-06.txt #fab3dd6bdab2
+  Mozilla Public License 2.0: https://www.mozilla.org/MPL/2.0/
+  The included MPL-2.0 texts and corresponding covered source references
+  must be preserved where applicable to redistribution.
+
+Dependency and distribution scope
+---------------------------------
+The root Cargo.lock, apps/desktop/src-tauri/Cargo.lock and
+apps/desktop/package-lock.json are the authoritative resolved inventories.
+The Rust lists below cover normal-edge dependency candidates for the Core
+and Desktop x86-64 Windows MSVC and Linux GNU target graphs; proc macros and
+dependencies retained by features may participate only during compilation.
+The npm list covers non-dev packages, including indirect dependencies.
+This is a conservative source notice inventory, not a binary linker map or
+assertion that every candidate is shipped. Additional license texts are
+collected from exact locked packages or pinned upstream revisions, retaining
+their original bytes; repeated identical texts are stored once. Locate them
+by the SHA-256 prefix in each referenced collection.
+
+Build-only tools and platform dependencies
+------------------------------------------
+The Tauri CLI, TypeScript, Vite and Rolldown are development/build tools;
+their installed CLI/native compiler binaries are not separate Desktop
+runtime components. Generated frontend code may incorporate helper code.
+The locked Vite 8.3.5 and Rolldown 1.2.15 package notices are retained
+for generated-code helpers and upstream notices:
+  https://github.com/vitejs/vite
+  licenses/vite-8.3.5/LICENSE.md
+  https://github.com/rolldown/rolldown
+  licenses/rolldown-1.2.15/LICENSE
+  licenses/rolldown-1.2.15/THIRD-PARTY-LICENSE
+Cargo build/dev-only
+candidates are separated below; consult the respective locked package source
+for terms. Optional platform packages outside the selected Windows/Linux
+target graphs remain recorded in the lockfiles.
+
+Windows: the Windows EXE does not bundle or install the Microsoft Edge
+WebView2 Runtime. webview2-com-sys includes Microsoft WebView2 SDK loader
+libraries in its package; the final linked loader and applicable SDK
+redistribution terms must be checked separately (the Rust wrapper MIT
+license alone does not establish SDK terms).
+Linux: the Ubuntu 24.04 AppImage may include GTK/WebKitGTK-related and
+other native shared libraries depending on the bundler and host. These
+are not fully enumerated by Cargo/npm, and their exact versions, notices,
+source offers or other applicable requirements must be checked against
+the actual distributable.
+GCC and GDB are separately installed external toolchains and are not
+bundled or redistributed by CodeLearn Tool. See their respective terms:
+  https://gcc.gnu.org/
+  https://www.gnu.org/software/gdb/
+
+Distribution gap
+----------------
+The current Build Desktop workflow uploads only the standalone EXE or
+AppImage file. The workflow does not explicitly add this source notice inventory to
+either payload.
+Verify the final executable and AppImage contents and ensure all applicable
+notices and any required corresponding source are supplied before
+redistribution. This document does not alter build or packaging behavior
+and does not certify binary redistribution compliance.
+
+Locked Rust normal-edge candidates (target graphs)
+---------------------------------------------------
+Name / version / declared license / scope / license text references
+adler2 2.0.1 | 0BSD OR MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/adler2/2.0.1 | licenses/dependency-texts-03.txt #861399f8c21c; licenses/dependency-texts-04.txt #8ada45cd9f84; licenses/dependency-texts-01.txt #23f18e03dc49
+aho-corasick 1.1.5 | Unlicense OR MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/aho-corasick/1.1.5 | licenses/dependency-texts-01.txt #01c266bced4a; licenses/dependency-texts-01.txt #0f96a83840e1; licenses/dependency-texts-03.txt #7e12e5df4bae
+alloc-no-stdlib 3.0.0 | BSD-3-Clause | desktop-Linux,desktop-Windows | https://crates.io/crates/alloc-no-stdlib/3.0.0 | licenses/dependency-texts-05.txt #c0c56f26d9c0
+alloc-stdlib 0.3.0 | BSD-3-Clause | desktop-Linux,desktop-Windows | https://crates.io/crates/alloc-stdlib/0.3.0 | licenses/dependency-texts-05.txt #c0c56f26d9c0
+anyhow 1.0.104 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/anyhow/1.0.104 | licenses/dependency-texts-03.txt #62c7a1e35f56; licenses/dependency-texts-01.txt #23f18e03dc49
+async-channel 2.5.0 | Apache-2.0 OR MIT | desktop-Linux | https://crates.io/crates/async-channel/2.5.0 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-01.txt #23f18e03dc49
+atk 0.19.0 | MIT | desktop-Linux | https://crates.io/crates/atk/0.19.0 | licenses/dependency-texts-06.txt #dae402989de6; licenses/dependency-texts-04.txt #8cf56d10131c
+atk-sys 0.19.0 | MIT | desktop-Linux | https://crates.io/crates/atk-sys/0.19.0 | licenses/dependency-texts-04.txt #8cf56d10131c
+base64 0.23.1 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/base64/0.23.1 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-05.txt #ab499c75a0f0
+bit-set 0.11.1 | Apache-2.0 OR MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/bit-set/0.11.1 | licenses/dependency-texts-03.txt #8173d5c29b4f; licenses/dependency-texts-06.txt #f51ac2c59a22
+bit-vec 0.10.2 | Apache-2.0 OR MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/bit-vec/0.10.2 | licenses/dependency-texts-03.txt #8173d5c29b4f; licenses/dependency-texts-06.txt #f51ac2c59a22
+bitflags 2.13.2 | MIT OR Apache-2.0 | core-Linux,desktop-Linux,desktop-Windows | https://crates.io/crates/bitflags/2.13.2 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-03.txt #6485b8ed310d
+block-buffer 0.12.3 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/block-buffer/0.12.3 | licenses/dependency-texts-04.txt #a9040321c371; licenses/dependency-texts-04.txt #98181e7249d0
+brotli 9.1.0 | BSD-3-Clause AND MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/brotli/9.1.0 | licenses/dependency-texts-05.txt #c0c56f26d9c0; licenses/dependency-texts-02.txt #3d180008e369
+brotli-decompressor 6.2.0 | BSD-3-Clause/MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/brotli-decompressor/6.2.0 | licenses/dependency-texts-05.txt #c0c56f26d9c0
+byteorder 1.5.0 | Unlicense OR MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/byteorder/1.5.0 | licenses/dependency-texts-01.txt #01c266bced4a; licenses/dependency-texts-01.txt #0f96a83840e1; licenses/dependency-texts-03.txt #7e12e5df4bae
+bytes 1.12.1 | MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/bytes/1.12.1 | licenses/dependency-texts-02.txt #45f522cacecb
+cairo-rs 0.22.11 | MIT | desktop-Linux | https://crates.io/crates/cairo-rs/0.22.11 | licenses/dependency-texts-06.txt #dae402989de6; licenses/dependency-texts-04.txt #8cf56d10131c
+cairo-sys-rs 0.22.9 | MIT | desktop-Linux | https://crates.io/crates/cairo-sys-rs/0.22.9 | licenses/dependency-texts-04.txt #8cf56d10131c
+camino 1.2.6 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/camino/1.2.6 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-01.txt #23f18e03dc49
+cargo-platform 0.3.3 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/cargo-platform/0.3.3 | licenses/dependency-texts-04.txt #8ada45cd9f84; licenses/dependency-texts-01.txt #23f18e03dc49
+cargo_metadata 0.23.1 | MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/cargo_metadata/0.23.1 | licenses/dependency-texts-01.txt #23f18e03dc49
+cfb 0.14.0 | MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/cfb/0.14.0 | licenses/dependency-texts-06.txt #ebaac853b53f
+cfg-if 1.0.5 | MIT OR Apache-2.0 | core-Linux,core-Windows,desktop-Linux,desktop-Windows | https://crates.io/crates/cfg-if/1.0.5 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-02.txt #378f5840b258
+concurrent-queue 2.5.0 | Apache-2.0 OR MIT | desktop-Linux | https://crates.io/crates/concurrent-queue/2.5.0 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-01.txt #23f18e03dc49
+const-oid 0.10.3 | Apache-2.0 OR MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/const-oid/0.10.3 | licenses/dependency-texts-04.txt #a9040321c371; licenses/dependency-texts-03.txt #73b9dc2e79c7
+cookie 0.18.2 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/cookie/0.18.2 | licenses/dependency-texts-02.txt #2773e20df8f4; licenses/dependency-texts-06.txt #f28420c1906a
+cpufeatures 0.3.2 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/cpufeatures/0.3.2 | licenses/dependency-texts-04.txt #a9040321c371; licenses/dependency-texts-03.txt #73b9dc2e79c7
+crc32fast 1.5.3 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/crc32fast/1.5.3 | licenses/dependency-texts-05.txt #c6596eb7be85; licenses/dependency-texts-03.txt #61d383b05b87
+crossbeam-channel 0.5.17 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/crossbeam-channel/0.5.17 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-02.txt #5734ed989dfc; licenses/dependency-texts-05.txt #b16db96b93b1
+crossbeam-utils 0.8.23 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/crossbeam-utils/0.8.23 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-02.txt #5734ed989dfc
+crypto-common 0.2.2 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/crypto-common/0.2.2 | licenses/dependency-texts-04.txt #a9040321c371; licenses/dependency-texts-06.txt #d2e7ec5355c9
+cssparser 0.38.0 | MPL-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/cssparser/0.38.0 | licenses/dependency-texts-06.txt #fab3dd6bdab2
+cssparser-macros 0.7.1 | MPL-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/cssparser-macros/0.7.1 | licenses/dependency-texts-06.txt #fab3dd6bdab2
+ctor 1.0.13 | Apache-2.0 OR MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/ctor/1.0.13 | licenses/dependency-texts-04.txt #a8ad31b1c3f4; licenses/dependency-texts-05.txt #bccaa8b6c09f
+darling 0.24.1 | MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/darling/0.24.1 | licenses/dependency-texts-04.txt #8ea93490d74a
+darling_core 0.24.1 | MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/darling_core/0.24.1 | licenses/dependency-texts-04.txt #8ea93490d74a
+darling_macro 0.24.1 | MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/darling_macro/0.24.1 | licenses/dependency-texts-04.txt #8ea93490d74a
+dbus 0.9.12 | Apache-2.0/MIT | desktop-Linux | https://crates.io/crates/dbus/0.9.12 | licenses/dependency-texts-02.txt #453745410e3b; licenses/dependency-texts-06.txt #de3911c2d98c
+deranged 0.5.9 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/deranged/0.5.9 | licenses/dependency-texts-06.txt #edd65bdd8895; licenses/dependency-texts-01.txt #231c837c45eb
+derive_more 2.1.1 | MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/derive_more/2.1.1 | licenses/dependency-texts-03.txt #8a35369f3ca2
+derive_more-impl 2.1.1 | MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/derive_more-impl/2.1.1 | licenses/dependency-texts-03.txt #8a35369f3ca2
+digest 0.11.3 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/digest/0.11.3 | licenses/dependency-texts-04.txt #a9040321c371; licenses/dependency-texts-05.txt #af59cea35d7f
+dirs 7.0.0 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/dirs/7.0.0 | licenses/dependency-texts-06.txt #d3174ad63e72; licenses/dependency-texts-03.txt #6a2e0ade09a7
+dirs-sys 0.5.0 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/dirs-sys/0.5.0 | licenses/dependency-texts-06.txt #d3174ad63e72; licenses/dependency-texts-03.txt #6a2e0ade09a7
+displaydoc 0.2.7 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/displaydoc/0.2.7 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-01.txt #23f18e03dc49
+dlopen2 0.8.2 | MIT | desktop-Linux | https://crates.io/crates/dlopen2/0.8.2 | licenses/dependency-texts-02.txt #39fa26520745
+dlopen2_derive 0.4.3 | MIT | desktop-Linux | https://crates.io/crates/dlopen2_derive/0.4.3 | licenses/dependency-texts-02.txt #39fa26520745
+dom_query 0.30.0 | MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/dom_query/0.30.0 | licenses/dependency-texts-03.txt #7554701d1e74
+dpi 0.1.2 | Apache-2.0 AND MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/dpi/0.1.2 | licenses/dependency-texts-03.txt #6dc0e068dcf3; licenses/dependency-texts-04.txt #9eff396a99ba
+dtoa 1.0.11 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/dtoa/1.0.11 | licenses/dependency-texts-03.txt #62c7a1e35f56; licenses/dependency-texts-01.txt #23f18e03dc49
+dtoa-short 0.3.5 | MPL-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/dtoa-short/0.3.5 | licenses/dependency-texts-01.txt #1f256ecad192
+dunce 1.0.5 | CC0-1.0 OR MIT-0 OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/dunce/1.0.5 | licenses/dependency-texts-04.txt #a2010f343487
+dyn-clone 1.0.20 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/dyn-clone/1.0.20 | licenses/dependency-texts-03.txt #62c7a1e35f56; licenses/dependency-texts-01.txt #23f18e03dc49
+equivalent 1.0.3 | Apache-2.0 OR MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/equivalent/1.0.3 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-03.txt #7365cc8878a1
+erased-serde 0.4.11 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/erased-serde/0.4.11 | licenses/dependency-texts-03.txt #62c7a1e35f56; licenses/dependency-texts-01.txt #23f18e03dc49
+errno 0.3.14 | MIT OR Apache-2.0 | core-Linux,desktop-Linux | https://crates.io/crates/errno/0.3.14 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-03.txt #8764a5976757
+event-listener 5.4.2 | Apache-2.0 OR MIT | desktop-Linux | https://crates.io/crates/event-listener/5.4.2 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-01.txt #23f18e03dc49
+event-listener-strategy 0.5.4 | Apache-2.0 OR MIT | desktop-Linux | https://crates.io/crates/event-listener-strategy/0.5.4 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-01.txt #23f18e03dc49
+fastrand 2.5.0 | Apache-2.0 OR MIT | core-Linux,core-Windows,desktop-Linux,desktop-Windows | https://crates.io/crates/fastrand/2.5.0 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-01.txt #23f18e03dc49
+fdeflate 0.3.7 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/fdeflate/0.3.7 | licenses/dependency-texts-01.txt #0d542e0c8804; licenses/dependency-texts-06.txt #c77a4cf9da72
+field-offset 0.3.6 | MIT OR Apache-2.0 | desktop-Linux | https://crates.io/crates/field-offset/0.3.6 | licenses/dependency-texts-04.txt #a6cba85bc92e; licenses/dependency-texts-04.txt #9dd44491b4cf
+flate2 1.1.10 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/flate2/1.1.10 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-01.txt #025436edff4c
+fnv 1.0.7 | Apache-2.0 / MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/fnv/1.0.7 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-03.txt #65fdb6c76cd6
+foldhash 0.2.0 | Zlib | desktop-Linux,desktop-Windows | https://crates.io/crates/foldhash/0.2.0 | licenses/dependency-texts-05.txt #b1181a40b2a7
+form_urlencoded 1.2.2 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/form_urlencoded/1.2.2 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-01.txt #20c7855c364d
+futures-channel 0.3.34 | MIT OR Apache-2.0 | desktop-Linux | https://crates.io/crates/futures-channel/0.3.34 | licenses/dependency-texts-02.txt #275c491d6d11; licenses/dependency-texts-03.txt #6652c868f35d
+futures-core 0.3.34 | MIT OR Apache-2.0 | desktop-Linux | https://crates.io/crates/futures-core/0.3.34 | licenses/dependency-texts-02.txt #275c491d6d11; licenses/dependency-texts-03.txt #6652c868f35d
+futures-executor 0.3.34 | MIT OR Apache-2.0 | desktop-Linux | https://crates.io/crates/futures-executor/0.3.34 | licenses/dependency-texts-02.txt #275c491d6d11; licenses/dependency-texts-03.txt #6652c868f35d
+futures-io 0.3.34 | MIT OR Apache-2.0 | desktop-Linux | https://crates.io/crates/futures-io/0.3.34 | licenses/dependency-texts-02.txt #275c491d6d11; licenses/dependency-texts-03.txt #6652c868f35d
+futures-macro 0.3.34 | MIT OR Apache-2.0 | desktop-Linux | https://crates.io/crates/futures-macro/0.3.34 | licenses/dependency-texts-02.txt #275c491d6d11; licenses/dependency-texts-03.txt #6652c868f35d
+futures-sink 0.3.34 | MIT OR Apache-2.0 | desktop-Linux | https://crates.io/crates/futures-sink/0.3.34 | licenses/dependency-texts-02.txt #275c491d6d11; licenses/dependency-texts-03.txt #6652c868f35d
+futures-task 0.3.34 | MIT OR Apache-2.0 | desktop-Linux | https://crates.io/crates/futures-task/0.3.34 | licenses/dependency-texts-02.txt #275c491d6d11; licenses/dependency-texts-03.txt #6652c868f35d
+futures-util 0.3.34 | MIT OR Apache-2.0 | desktop-Linux | https://crates.io/crates/futures-util/0.3.34 | licenses/dependency-texts-02.txt #275c491d6d11; licenses/dependency-texts-03.txt #6652c868f35d
+gdk 0.19.0 | MIT | desktop-Linux | https://crates.io/crates/gdk/0.19.0 | licenses/dependency-texts-06.txt #dae402989de6; licenses/dependency-texts-04.txt #8cf56d10131c
+gdk-pixbuf 0.22.11 | MIT | desktop-Linux | https://crates.io/crates/gdk-pixbuf/0.22.11 | licenses/dependency-texts-06.txt #dae402989de6; licenses/dependency-texts-04.txt #8cf56d10131c
+gdk-pixbuf-sys 0.22.9 | MIT | desktop-Linux | https://crates.io/crates/gdk-pixbuf-sys/0.22.9 | licenses/dependency-texts-04.txt #8cf56d10131c
+gdk-sys 0.19.0 | MIT | desktop-Linux | https://crates.io/crates/gdk-sys/0.19.0 | licenses/dependency-texts-04.txt #8cf56d10131c
+gdkwayland-sys 0.19.0 | MIT | desktop-Linux | https://crates.io/crates/gdkwayland-sys/0.19.0 | licenses/dependency-texts-04.txt #8cf56d10131c
+gdkx11 0.19.0 | MIT | desktop-Linux | https://crates.io/crates/gdkx11/0.19.0 | licenses/dependency-texts-06.txt #dae402989de6; licenses/dependency-texts-04.txt #8cf56d10131c
+gdkx11-sys 0.19.0 | MIT | desktop-Linux | https://crates.io/crates/gdkx11-sys/0.19.0 | licenses/dependency-texts-04.txt #8cf56d10131c
+getrandom 0.3.4 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/getrandom/0.3.4 | licenses/dependency-texts-05.txt #aaff376532ea; licenses/dependency-texts-02.txt #29e9fe5074bd
+getrandom 0.4.3 | MIT OR Apache-2.0 | core-Linux,core-Windows,desktop-Linux,desktop-Windows | https://crates.io/crates/getrandom/0.4.3 | licenses/dependency-texts-05.txt #aaff376532ea; licenses/dependency-texts-02.txt #523a42c25d24
+gio 0.22.11 | MIT | desktop-Linux | https://crates.io/crates/gio/0.22.11 | licenses/dependency-texts-06.txt #dae402989de6; licenses/dependency-texts-04.txt #8cf56d10131c
+gio-sys 0.22.11 | MIT | desktop-Linux | https://crates.io/crates/gio-sys/0.22.11 | licenses/dependency-texts-04.txt #8cf56d10131c
+glib 0.22.11 | MIT | desktop-Linux | https://crates.io/crates/glib/0.22.11 | licenses/dependency-texts-06.txt #dae402989de6; licenses/dependency-texts-04.txt #8cf56d10131c
+glib-macros 0.22.11 | MIT | desktop-Linux | https://crates.io/crates/glib-macros/0.22.11 | licenses/dependency-texts-06.txt #dae402989de6; licenses/dependency-texts-04.txt #8cf56d10131c
+glib-sys 0.22.11 | MIT | desktop-Linux | https://crates.io/crates/glib-sys/0.22.11 | licenses/dependency-texts-04.txt #8cf56d10131c
+glob 0.3.4 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/glob/0.3.4 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-03.txt #6485b8ed310d
+gobject-sys 0.22.9 | MIT | desktop-Linux | https://crates.io/crates/gobject-sys/0.22.9 | licenses/dependency-texts-04.txt #8cf56d10131c
+gtk 0.19.0 | MIT | desktop-Linux | https://crates.io/crates/gtk/0.19.0 | licenses/dependency-texts-06.txt #dae402989de6; licenses/dependency-texts-04.txt #8cf56d10131c
+gtk-sys 0.19.0 | MIT | desktop-Linux | https://crates.io/crates/gtk-sys/0.19.0 | licenses/dependency-texts-04.txt #8cf56d10131c
+gtk3-macros 0.19.0 | MIT | desktop-Linux | https://crates.io/crates/gtk3-macros/0.19.0 | licenses/dependency-texts-06.txt #dae402989de6; licenses/dependency-texts-04.txt #8cf56d10131c
+hashbrown 0.12.3 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/hashbrown/0.12.3 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-06.txt #ff8f68cb076c
+hashbrown 0.17.1 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/hashbrown/0.17.1 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-06.txt #ff8f68cb076c
+heck 0.5.0 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/heck/0.5.0 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-03.txt #7b63ecd5f190
+html5ever 0.40.1 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/html5ever/0.40.1 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-03.txt #86dd7f026f91
+http 1.5.0 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/http/1.5.0 | licenses/dependency-texts-04.txt #8bb1b50b0e5c; licenses/dependency-texts-06.txt #dc91f8200e4b
+hybrid-array 0.4.16 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/hybrid-array/0.4.16 | licenses/dependency-texts-04.txt #a9040321c371; licenses/dependency-texts-03.txt #70c9d40f1f95
+ico 0.6.0 | MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/ico/0.6.0 | licenses/dependency-texts-02.txt #41ca90213441
+icu_collections 2.4.0 | Unicode-3.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/icu_collections/2.4.0 | licenses/dependency-texts-06.txt #f367c1b8e1aa
+icu_locale_core 2.4.0 | Unicode-3.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/icu_locale_core/2.4.0 | licenses/dependency-texts-06.txt #f367c1b8e1aa
+icu_normalizer 2.4.0 | Unicode-3.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/icu_normalizer/2.4.0 | licenses/dependency-texts-06.txt #f367c1b8e1aa
+icu_normalizer_data 2.4.0 | Unicode-3.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/icu_normalizer_data/2.4.0 | licenses/dependency-texts-06.txt #f367c1b8e1aa
+icu_properties 2.4.0 | Unicode-3.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/icu_properties/2.4.0 | licenses/dependency-texts-06.txt #f367c1b8e1aa
+icu_properties_data 2.4.0 | Unicode-3.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/icu_properties_data/2.4.0 | licenses/dependency-texts-06.txt #f367c1b8e1aa
+icu_provider 2.4.0 | Unicode-3.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/icu_provider/2.4.0 | licenses/dependency-texts-06.txt #f367c1b8e1aa
+ident_case 1.0.1 | MIT/Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/ident_case/1.0.1 | licenses/dependency-texts-02.txt #508a77d2e7b5
+idna 1.1.0 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/idna/1.1.0 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-05.txt #b38f11f60967
+idna_adapter 1.2.2 | Apache-2.0 OR MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/idna_adapter/1.2.2 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-04.txt #8b43ce8accd6
+indexmap 1.9.3 | Apache-2.0 OR MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/indexmap/1.9.3 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-06.txt #ecc269ef87fd
+indexmap 2.14.2 | Apache-2.0 OR MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/indexmap/2.14.2 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-06.txt #ecc269ef87fd
+infer 0.22.0 | MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/infer/0.22.0 | licenses/dependency-texts-01.txt #270b0d81891a
+itoa 1.0.18 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/itoa/1.0.18 | licenses/dependency-texts-03.txt #62c7a1e35f56; licenses/dependency-texts-01.txt #23f18e03dc49
+javascriptcore-rs 2.1.0 | MIT | desktop-Linux | https://crates.io/crates/javascriptcore-rs/2.1.0 | licenses/dependency-texts-02.txt #5444779e62a6
+javascriptcore-rs-sys 2.1.0 | MIT | desktop-Linux | https://crates.io/crates/javascriptcore-rs-sys/2.1.0 | licenses/dependency-texts-03.txt #7ade43ec5e1a
+json-patch 5.0.0 | MIT/Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/json-patch/5.0.0 | licenses/dependency-texts-05.txt #b40930bbcf80; licenses/dependency-texts-03.txt #87f7527b1066
+jsonptr 0.8.2 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/jsonptr/0.8.2 | licenses/dependency-texts-02.txt #2cf31f2ae7f3; licenses/dependency-texts-02.txt #2bc107bdc18a
+keyboard-types 0.8.3 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/keyboard-types/0.8.3 | licenses/dependency-texts-03.txt #769f80b5bcb4; licenses/dependency-texts-02.txt #31dbbab009f1
+libappindicator 0.10.0 | Apache-2.0 OR MIT | desktop-Linux | https://crates.io/crates/libappindicator/0.10.0 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-06.txt #eb227437252b
+libappindicator-sys 0.10.0 | Apache-2.0 OR MIT | desktop-Linux | https://crates.io/crates/libappindicator-sys/0.10.0 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-06.txt #eb227437252b
+libc 0.2.191 | MIT OR Apache-2.0 | core-Linux,desktop-Linux,desktop-Windows | https://crates.io/crates/libc/0.2.191 | licenses/dependency-texts-03.txt #62c7a1e35f56; licenses/dependency-texts-01.txt #123a331b5dbf
+libdbus-sys 0.2.7 | Apache-2.0/MIT | desktop-Linux | https://crates.io/crates/libdbus-sys/0.2.7 | licenses/dependency-texts-02.txt #453745410e3b; licenses/dependency-texts-06.txt #de3911c2d98c
+libloading 0.9.1 | ISC | desktop-Linux | https://crates.io/crates/libloading/0.9.1 | licenses/dependency-texts-05.txt #b29f8b014523
+linux-raw-sys 0.12.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | core-Linux,desktop-Linux | https://crates.io/crates/linux-raw-sys/0.12.1 | licenses/dependency-texts-02.txt #3290ae0fbc9d; licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-01.txt #268872b9816f; licenses/dependency-texts-01.txt #23f18e03dc49
+litemap 0.8.3 | Unicode-3.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/litemap/0.8.3 | licenses/dependency-texts-06.txt #f367c1b8e1aa
+lock_api 0.4.14 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/lock_api/0.4.14 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-06.txt #c9a75f18b9ab
+log 0.4.34 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/log/0.4.34 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-03.txt #6485b8ed310d
+markup5ever 0.40.0 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/markup5ever/0.40.0 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-03.txt #86dd7f026f91
+memchr 2.8.3 | Unlicense OR MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/memchr/2.8.3 | licenses/dependency-texts-01.txt #01c266bced4a; licenses/dependency-texts-01.txt #0f96a83840e1; licenses/dependency-texts-03.txt #7e12e5df4bae
+memoffset 0.9.1 | MIT | desktop-Linux | https://crates.io/crates/memoffset/0.9.1 | licenses/dependency-texts-02.txt #3234ac558162
+mime 0.3.17 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/mime/0.3.17 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-06.txt #df9cfd06d8a4
+miniz_oxide 0.8.9 | MIT OR Zlib OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/miniz_oxide/0.8.9 | licenses/dependency-texts-02.txt #4108245a1f2d; licenses/dependency-texts-01.txt #0d542e0c8804; licenses/dependency-texts-03.txt #799e9ca9d179; licenses/dependency-texts-01.txt #0a54e647fe54
+miniz_oxide 0.9.1 | MIT OR Zlib OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/miniz_oxide/0.9.1 | licenses/dependency-texts-02.txt #4108245a1f2d; licenses/dependency-texts-01.txt #0d542e0c8804; licenses/dependency-texts-03.txt #799e9ca9d179; licenses/dependency-texts-01.txt #0a54e647fe54
+mio 1.2.4 | MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/mio/1.2.4 | licenses/dependency-texts-01.txt #07919255c7e0
+muda 0.22.3 | Apache-2.0 OR MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/muda/0.22.3 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-02.txt #2ab5537b8c0c; licenses/dependency-texts-05.txt #b99f9d43803f
+new_debug_unreachable 1.0.6 | MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/new_debug_unreachable/1.0.6 | licenses/dependency-texts-06.txt #f7715d38a3fa
+num-conv 0.2.2 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/num-conv/0.2.2 | licenses/dependency-texts-01.txt #0d542e0c8804; licenses/dependency-texts-06.txt #e2e245f2b566
+once_cell 1.21.4 | MIT OR Apache-2.0 | core-Linux,core-Windows,desktop-Linux,desktop-Windows | https://crates.io/crates/once_cell/1.21.4 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-01.txt #23f18e03dc49
+option-ext 0.2.0 | MPL-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/option-ext/0.2.0 | licenses/dependency-texts-03.txt #66a3107d5ad6
+pango 0.22.9 | MIT | desktop-Linux | https://crates.io/crates/pango/0.22.9 | licenses/dependency-texts-06.txt #dae402989de6; licenses/dependency-texts-04.txt #8cf56d10131c
+pango-sys 0.22.11 | MIT | desktop-Linux | https://crates.io/crates/pango-sys/0.22.11 | licenses/dependency-texts-04.txt #8cf56d10131c
+parking 2.2.1 | Apache-2.0 OR MIT | desktop-Linux | https://crates.io/crates/parking/2.2.1 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-01.txt #23f18e03dc49; licenses/dependency-texts-04.txt #9a6d7a3c1b8e
+parking_lot 0.12.5 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/parking_lot/0.12.5 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-06.txt #c9a75f18b9ab
+parking_lot_core 0.9.12 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/parking_lot_core/0.9.12 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-06.txt #c9a75f18b9ab
+percent-encoding 2.3.2 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/percent-encoding/2.3.2 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-05.txt #b38f11f60967
+phf 0.14.0 | MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/phf/0.14.0 | licenses/dependency-texts-01.txt #0ab4d106b6fa
+phf_generator 0.14.0 | MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/phf_generator/0.14.0 | licenses/dependency-texts-01.txt #0ab4d106b6fa
+phf_macros 0.14.0 | MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/phf_macros/0.14.0 | licenses/dependency-texts-01.txt #0ab4d106b6fa
+phf_shared 0.14.0 | MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/phf_shared/0.14.0 | licenses/dependency-texts-01.txt #0ab4d106b6fa
+pin-project-lite 0.2.17 | Apache-2.0 OR MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/pin-project-lite/0.2.17 | licenses/dependency-texts-01.txt #0d542e0c8804; licenses/dependency-texts-01.txt #23f18e03dc49
+plist 1.10.3 | MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/plist/1.10.3 | licenses/dependency-texts-02.txt #5b0ae40d1a35
+png 0.18.1 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/png/0.18.1 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-06.txt #eaf40297c75d
+potential_utf 0.1.6 | Unicode-3.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/potential_utf/0.1.6 | licenses/dependency-texts-06.txt #f367c1b8e1aa
+powerfmt 0.2.1 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/powerfmt/0.2.1 | licenses/dependency-texts-01.txt #155420c6403d; licenses/dependency-texts-01.txt #070dbc7dda03
+precomputed-hash 0.1.1 | MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/precomputed-hash/0.1.1 | licenses/dependency-texts-03.txt #7ca6700600df
+proc-macro-crate 3.5.0 | MIT OR Apache-2.0 | desktop-Linux | https://crates.io/crates/proc-macro-crate/3.5.0 | licenses/dependency-texts-04.txt #8ada45cd9f84; licenses/dependency-texts-01.txt #23f18e03dc49
+proc-macro2 1.0.107 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/proc-macro2/1.0.107 | licenses/dependency-texts-03.txt #62c7a1e35f56; licenses/dependency-texts-01.txt #23f18e03dc49
+pulldown-cmark 0.13.6 | MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/pulldown-cmark/0.13.6 | licenses/dependency-texts-05.txt #c4f10f55904b
+quick-xml 0.42.0 | MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/quick-xml/0.42.0 | licenses/dependency-texts-06.txt #f0cf9b1c62bb
+quote 1.0.47 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/quote/1.0.47 | licenses/dependency-texts-03.txt #62c7a1e35f56; licenses/dependency-texts-01.txt #23f18e03dc49
+raw-window-handle 0.6.2 | MIT OR Apache-2.0 OR Zlib | desktop-Linux,desktop-Windows | https://crates.io/crates/raw-window-handle/0.6.2 | licenses/dependency-texts-01.txt #0d542e0c8804; licenses/dependency-texts-04.txt #9c5a80639a57; licenses/dependency-texts-05.txt #ae895c8576e6
+regex 1.13.1 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/regex/1.13.1 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-03.txt #6485b8ed310d
+regex-automata 0.4.18 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/regex-automata/0.4.18 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-03.txt #6485b8ed310d
+regex-syntax 0.8.11 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/regex-syntax/0.8.11 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-03.txt #6485b8ed310d
+rfd 0.18.0 | MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/rfd/0.18.0 | licenses/dependency-texts-03.txt #65fc947f4bac
+rustc-hash 2.1.3 | Apache-2.0 OR MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/rustc-hash/2.1.3 | licenses/dependency-texts-04.txt #95bd3988beee; licenses/dependency-texts-02.txt #30fefc3a7d6a
+rustix 1.1.5 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | core-Linux,desktop-Linux | https://crates.io/crates/rustix/1.1.5 | licenses/dependency-texts-02.txt #377c2e7c5325; licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-01.txt #268872b9816f; licenses/dependency-texts-01.txt #23f18e03dc49
+same-file 1.0.6 | Unlicense/MIT | core-Linux,core-Windows,desktop-Linux,desktop-Windows | https://crates.io/crates/same-file/1.0.6 | licenses/dependency-texts-01.txt #01c266bced4a; licenses/dependency-texts-06.txt #cb3c929a05e6; licenses/dependency-texts-03.txt #7e12e5df4bae
+schemars 0.8.22 | MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/schemars/0.8.22 | licenses/dependency-texts-01.txt #1954992a2b32
+schemars_derive 0.8.22 | MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/schemars_derive/0.8.22 | licenses/dependency-texts-01.txt #1954992a2b32
+scopeguard 1.2.0 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/scopeguard/1.2.0 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-06.txt #fb77f0a9c53e
+selectors 0.41.0 | MPL-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/selectors/0.41.0 | licenses/dependency-texts-06.txt #fab3dd6bdab2
+semver 1.0.28 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/semver/1.0.28 | licenses/dependency-texts-03.txt #62c7a1e35f56; licenses/dependency-texts-01.txt #23f18e03dc49
+serde 1.0.229 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/serde/1.0.229 | licenses/dependency-texts-03.txt #62c7a1e35f56; licenses/dependency-texts-01.txt #23f18e03dc49
+serde-untagged 0.1.9 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/serde-untagged/0.1.9 | licenses/dependency-texts-03.txt #62c7a1e35f56; licenses/dependency-texts-01.txt #23f18e03dc49
+serde_core 1.0.229 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/serde_core/1.0.229 | licenses/dependency-texts-03.txt #62c7a1e35f56; licenses/dependency-texts-01.txt #23f18e03dc49
+serde_derive 1.0.229 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/serde_derive/1.0.229 | licenses/dependency-texts-03.txt #62c7a1e35f56; licenses/dependency-texts-01.txt #23f18e03dc49
+serde_derive_internals 0.29.1 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/serde_derive_internals/0.29.1 | licenses/dependency-texts-03.txt #62c7a1e35f56; licenses/dependency-texts-01.txt #23f18e03dc49
+serde_json 1.0.154 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/serde_json/1.0.154 | licenses/dependency-texts-03.txt #62c7a1e35f56; licenses/dependency-texts-01.txt #23f18e03dc49
+serde_repr 0.1.21 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/serde_repr/0.1.21 | licenses/dependency-texts-03.txt #62c7a1e35f56; licenses/dependency-texts-01.txt #23f18e03dc49
+serde_spanned 1.1.2 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/serde_spanned/1.1.2 | licenses/dependency-texts-01.txt #249fdb669446; licenses/dependency-texts-03.txt #6efb0476a1cc
+serde_with 3.24.0 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/serde_with/3.24.0 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-03.txt #7576269ea71f
+serde_with_macros 3.24.0 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/serde_with_macros/3.24.0 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-03.txt #7576269ea71f
+serialize-to-javascript 0.1.2 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/serialize-to-javascript/0.1.2 | licenses/dependency-texts-05.txt #c71d239df917; licenses/dependency-texts-06.txt #e53a7165e8bc
+serialize-to-javascript-impl 0.1.2 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/serialize-to-javascript-impl/0.1.2 | licenses/dependency-texts-05.txt #c71d239df917; licenses/dependency-texts-06.txt #e53a7165e8bc
+servo_arc 0.5.0 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/servo_arc/0.5.0 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-01.txt #23f18e03dc49
+sha2 0.11.3 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/sha2/0.11.3 | licenses/dependency-texts-04.txt #a9040321c371; licenses/dependency-texts-03.txt #831e0f43ad0b
+simd-adler32 0.3.10 | MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/simd-adler32/0.3.10 | licenses/dependency-texts-02.txt #42a35170233e
+siphasher 1.0.4 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/siphasher/1.0.4 | licenses/dependency-texts-06.txt #c962ee4d1d05; licenses/dependency-texts-06.txt #cfc7749b96f6; licenses/dependency-texts-06.txt #f9c4c77baa38
+slab 0.4.12 | MIT | desktop-Linux | https://crates.io/crates/slab/0.4.12 | licenses/dependency-texts-04.txt #8ce0830173fd
+smallvec 1.16.4 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/smallvec/1.16.4 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-01.txt #0b28172679e0
+socket2 0.6.5 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/socket2/0.6.5 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-02.txt #378f5840b258
+soup3 0.9.0 | MIT | desktop-Linux | https://crates.io/crates/soup3/0.9.0 | licenses/dependency-texts-03.txt #7ade43ec5e1a
+soup3-sys 0.9.0 | MIT | desktop-Linux | https://crates.io/crates/soup3-sys/0.9.0 | licenses/dependency-texts-03.txt #7ade43ec5e1a
+stable_deref_trait 1.2.1 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/stable_deref_trait/1.2.1 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-03.txt #5e05b024f653
+string_cache 0.11.0 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/string_cache/0.11.0 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-03.txt #62065228e42c
+strsim 0.11.1 | MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/strsim/0.11.1 | licenses/dependency-texts-01.txt #1e697ce8d214
+syn 2.0.119 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/syn/2.0.119 | licenses/dependency-texts-03.txt #62c7a1e35f56; licenses/dependency-texts-01.txt #23f18e03dc49
+syn 3.0.9 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/syn/3.0.9 | licenses/dependency-texts-03.txt #62c7a1e35f56; licenses/dependency-texts-01.txt #23f18e03dc49
+synstructure 0.14.0 | MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/synstructure/0.14.0 | licenses/dependency-texts-01.txt #219920e865ee
+tao 0.38.0 | Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/tao/0.38.0 | licenses/dependency-texts-03.txt #6dc0e068dcf3; licenses/dependency-texts-01.txt #02b6448337b7
+tauri 2.13.1 | Apache-2.0 OR MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/tauri/2.13.1 | licenses/dependency-texts-01.txt #0d542e0c8804; licenses/dependency-texts-04.txt #9dd42ea92cff
+tauri-codegen 2.8.1 | Apache-2.0 OR MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/tauri-codegen/2.8.1 | licenses/dependency-texts-01.txt #0d542e0c8804; licenses/dependency-texts-04.txt #9dd42ea92cff
+tauri-macros 2.8.1 | Apache-2.0 OR MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/tauri-macros/2.8.1 | licenses/dependency-texts-01.txt #0d542e0c8804; licenses/dependency-texts-04.txt #9dd42ea92cff
+tauri-plugin-dialog 2.9.0 | Apache-2.0 OR MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/tauri-plugin-dialog/2.9.0 | licenses/dependency-texts-06.txt #eb8a6c846304; licenses/dependency-texts-01.txt #0cec06e0e55f; licenses/dependency-texts-03.txt #89ff9689dcf9
+tauri-plugin-fs 2.8.0 | Apache-2.0 OR MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/tauri-plugin-fs/2.8.0 | licenses/dependency-texts-06.txt #eb8a6c846304; licenses/dependency-texts-01.txt #0cec06e0e55f; licenses/dependency-texts-03.txt #89ff9689dcf9
+tauri-runtime 2.13.1 | Apache-2.0 OR MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/tauri-runtime/2.13.1 | licenses/dependency-texts-01.txt #0d542e0c8804; licenses/dependency-texts-04.txt #9dd42ea92cff
+tauri-runtime-wry 2.14.0 | Apache-2.0 OR MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/tauri-runtime-wry/2.14.0 | licenses/dependency-texts-01.txt #0d542e0c8804; licenses/dependency-texts-04.txt #9dd42ea92cff
+tauri-utils 2.11.1 | Apache-2.0 OR MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/tauri-utils/2.11.1 | licenses/dependency-texts-01.txt #0d542e0c8804; licenses/dependency-texts-04.txt #9dd42ea92cff
+tempfile 3.27.0 | MIT OR Apache-2.0 | core-Linux,core-Windows,desktop-Linux,desktop-Windows | https://crates.io/crates/tempfile/3.27.0 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-04.txt #8b427f5bc501
+tendril 0.5.1 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/tendril/0.5.1 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-03.txt #60a7062291b0
+thiserror 2.0.21 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/thiserror/2.0.21 | licenses/dependency-texts-03.txt #62c7a1e35f56; licenses/dependency-texts-01.txt #23f18e03dc49
+thiserror-impl 2.0.21 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/thiserror-impl/2.0.21 | licenses/dependency-texts-03.txt #62c7a1e35f56; licenses/dependency-texts-01.txt #23f18e03dc49
+time 0.3.55 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/time/0.3.55 | licenses/dependency-texts-01.txt #0d542e0c8804; licenses/dependency-texts-01.txt #2537228d9a1b
+time-core 0.1.9 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/time-core/0.1.9 | licenses/dependency-texts-01.txt #0d542e0c8804; licenses/dependency-texts-01.txt #2537228d9a1b
+time-macros 0.2.32 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/time-macros/0.2.32 | licenses/dependency-texts-01.txt #0d542e0c8804; licenses/dependency-texts-01.txt #2537228d9a1b
+tinystr 0.8.5 | Unicode-3.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/tinystr/0.8.5 | licenses/dependency-texts-06.txt #f367c1b8e1aa
+tokio 1.54.1 | MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/tokio/1.54.1 | licenses/dependency-texts-01.txt #253cd04c6714
+toml 1.1.8+spec-1.1.0 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/toml/1.1.8+spec-1.1.0 | licenses/dependency-texts-01.txt #249fdb669446; licenses/dependency-texts-03.txt #6efb0476a1cc
+toml_datetime 1.1.2+spec-1.1.0 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/toml_datetime/1.1.2+spec-1.1.0 | licenses/dependency-texts-01.txt #249fdb669446; licenses/dependency-texts-03.txt #6efb0476a1cc
+toml_edit 0.25.17+spec-1.1.0 | MIT OR Apache-2.0 | desktop-Linux | https://crates.io/crates/toml_edit/0.25.17+spec-1.1.0 | licenses/dependency-texts-01.txt #249fdb669446; licenses/dependency-texts-03.txt #6efb0476a1cc
+toml_parser 1.1.5+spec-1.1.0 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/toml_parser/1.1.5+spec-1.1.0 | licenses/dependency-texts-01.txt #249fdb669446; licenses/dependency-texts-03.txt #6efb0476a1cc
+toml_writer 1.1.3+spec-1.1.0 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/toml_writer/1.1.3+spec-1.1.0 | licenses/dependency-texts-01.txt #249fdb669446; licenses/dependency-texts-03.txt #6efb0476a1cc
+tray-icon 0.27.0 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/tray-icon/0.27.0 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-02.txt #2ab5537b8c0c; licenses/dependency-texts-03.txt #6c1e5d0ccf5e
+typeid 1.0.3 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/typeid/1.0.3 | licenses/dependency-texts-03.txt #62c7a1e35f56; licenses/dependency-texts-01.txt #23f18e03dc49
+typenum 1.20.1 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/typenum/1.20.1 | licenses/dependency-texts-06.txt #db11fec99467; licenses/dependency-texts-02.txt #516b24e051bf; licenses/dependency-texts-04.txt #a825bd853ab7
+unicase 2.10.0 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/unicase/2.10.0 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-02.txt #4f6bd11a0f17
+unicode-ident 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/unicode-ident/1.0.27 | licenses/dependency-texts-03.txt #62c7a1e35f56; licenses/dependency-texts-01.txt #23f18e03dc49; licenses/dependency-texts-06.txt #f7db81051789
+unicode-segmentation 1.13.3 | MIT OR Apache-2.0 | desktop-Windows | https://crates.io/crates/unicode-segmentation/1.13.3 | licenses/dependency-texts-01.txt #23860c2a7b5d; licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-03.txt #7b63ecd5f190
+url 2.5.8 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/url/2.5.8 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-05.txt #b38f11f60967
+urlpattern 0.6.0 | MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/urlpattern/0.6.0 | licenses/dependency-texts-02.txt #5cf1c9dc617e
+utf8_iter 1.0.4 | Apache-2.0 OR MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/utf8_iter/1.0.4 | licenses/dependency-texts-05.txt #c30152c94a6d; licenses/dependency-texts-06.txt #cfc7749b96f6; licenses/dependency-texts-02.txt #3fa4ca83dcc9
+uuid 1.29.0 | Apache-2.0 OR MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/uuid/1.29.0 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-02.txt #436bc5a105d8
+walkdir 2.5.0 | Unlicense/MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/walkdir/2.5.0 | licenses/dependency-texts-01.txt #01c266bced4a; licenses/dependency-texts-01.txt #0f96a83840e1; licenses/dependency-texts-03.txt #7e12e5df4bae
+web-time 1.1.0 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/web-time/1.1.0 | licenses/dependency-texts-02.txt #54a744942eb3; licenses/dependency-texts-06.txt #f428305bbf2e
+web_atoms 0.3.0 | MIT OR Apache-2.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/web_atoms/0.3.0 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-03.txt #86dd7f026f91
+webkit2gtk 3.1.0 | MIT | desktop-Linux | https://crates.io/crates/webkit2gtk/3.1.0 | licenses/dependency-texts-02.txt #3f39c032be46
+webkit2gtk-sys 3.1.0 | MIT | desktop-Linux | https://crates.io/crates/webkit2gtk-sys/3.1.0 | licenses/dependency-texts-02.txt #281b72cb0084
+webview2-com 0.39.1 | MIT | desktop-Windows | https://crates.io/crates/webview2-com/0.39.1 | licenses/dependency-texts-01.txt #0dcf41516e60
+webview2-com-macros 0.8.1 | MIT | desktop-Windows | https://crates.io/crates/webview2-com-macros/0.8.1 | licenses/dependency-texts-01.txt #0dcf41516e60
+webview2-com-sys 0.39.1 | MIT | desktop-Windows | https://crates.io/crates/webview2-com-sys/0.39.1 | licenses/dependency-texts-01.txt #0dcf41516e60
+winapi-util 0.1.11 | Unlicense OR MIT | core-Windows,desktop-Windows | https://crates.io/crates/winapi-util/0.1.11 | licenses/dependency-texts-01.txt #01c266bced4a; licenses/dependency-texts-06.txt #cb3c929a05e6; licenses/dependency-texts-03.txt #7e12e5df4bae
+window-vibrancy 0.8.1 | Apache-2.0 OR MIT | desktop-Windows | https://crates.io/crates/window-vibrancy/0.8.1 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-03.txt #617b85f62a4f; licenses/dependency-texts-03.txt #7ccef0d35e85
+windows 0.62.2 | MIT OR Apache-2.0 | desktop-Windows | https://crates.io/crates/windows/0.62.2 | licenses/dependency-texts-05.txt #c16f8dcf1a36; licenses/dependency-texts-05.txt #c2cfccb812fe
+windows-collections 0.3.2 | MIT OR Apache-2.0 | desktop-Windows | https://crates.io/crates/windows-collections/0.3.2 | licenses/dependency-texts-05.txt #c16f8dcf1a36; licenses/dependency-texts-05.txt #c2cfccb812fe
+windows-core 0.62.2 | MIT OR Apache-2.0 | desktop-Windows | https://crates.io/crates/windows-core/0.62.2 | licenses/dependency-texts-05.txt #c16f8dcf1a36; licenses/dependency-texts-05.txt #c2cfccb812fe
+windows-future 0.3.2 | MIT OR Apache-2.0 | desktop-Windows | https://crates.io/crates/windows-future/0.3.2 | licenses/dependency-texts-05.txt #c16f8dcf1a36; licenses/dependency-texts-05.txt #c2cfccb812fe
+windows-implement 0.60.2 | MIT OR Apache-2.0 | desktop-Windows | https://crates.io/crates/windows-implement/0.60.2 | licenses/dependency-texts-05.txt #c16f8dcf1a36; licenses/dependency-texts-05.txt #c2cfccb812fe
+windows-interface 0.59.3 | MIT OR Apache-2.0 | desktop-Windows | https://crates.io/crates/windows-interface/0.59.3 | licenses/dependency-texts-05.txt #c16f8dcf1a36; licenses/dependency-texts-05.txt #c2cfccb812fe
+windows-link 0.2.1 | MIT OR Apache-2.0 | core-Windows,desktop-Windows | https://crates.io/crates/windows-link/0.2.1 | licenses/dependency-texts-05.txt #c16f8dcf1a36; licenses/dependency-texts-05.txt #c2cfccb812fe
+windows-numerics 0.3.1 | MIT OR Apache-2.0 | desktop-Windows | https://crates.io/crates/windows-numerics/0.3.1 | licenses/dependency-texts-05.txt #c16f8dcf1a36; licenses/dependency-texts-05.txt #c2cfccb812fe
+windows-result 0.4.1 | MIT OR Apache-2.0 | desktop-Windows | https://crates.io/crates/windows-result/0.4.1 | licenses/dependency-texts-05.txt #c16f8dcf1a36; licenses/dependency-texts-05.txt #c2cfccb812fe
+windows-strings 0.5.1 | MIT OR Apache-2.0 | desktop-Windows | https://crates.io/crates/windows-strings/0.5.1 | licenses/dependency-texts-05.txt #c16f8dcf1a36; licenses/dependency-texts-05.txt #c2cfccb812fe
+windows-sys 0.61.2 | MIT OR Apache-2.0 | core-Windows,desktop-Windows | https://crates.io/crates/windows-sys/0.61.2 | licenses/dependency-texts-05.txt #c16f8dcf1a36; licenses/dependency-texts-05.txt #c2cfccb812fe
+windows-threading 0.2.1 | MIT OR Apache-2.0 | desktop-Windows | https://crates.io/crates/windows-threading/0.2.1 | licenses/dependency-texts-05.txt #c16f8dcf1a36; licenses/dependency-texts-05.txt #c2cfccb812fe
+windows-version 0.1.7 | MIT OR Apache-2.0 | desktop-Windows | https://crates.io/crates/windows-version/0.1.7 | licenses/dependency-texts-05.txt #c16f8dcf1a36; licenses/dependency-texts-05.txt #c2cfccb812fe
+winnow 1.0.4 | MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/winnow/1.0.4 | licenses/dependency-texts-06.txt #cb5aedb296c5
+writeable 0.6.4 | Unicode-3.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/writeable/0.6.4 | licenses/dependency-texts-06.txt #f367c1b8e1aa
+wry 0.58.2 | Apache-2.0 OR MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/wry/0.58.2 | licenses/dependency-texts-04.txt #a60eea817514; licenses/dependency-texts-06.txt #ef88893533af; licenses/dependency-texts-01.txt #26235c41e314
+x11 2.21.0 | MIT | desktop-Linux | https://crates.io/crates/x11/2.21.0 | licenses/dependency-texts-01.txt #23f18e03dc49
+x11-dl 2.21.0 | MIT | desktop-Linux | https://crates.io/crates/x11-dl/2.21.0 | licenses/dependency-texts-01.txt #23f18e03dc49
+yoke 0.8.4 | Unicode-3.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/yoke/0.8.4 | licenses/dependency-texts-06.txt #f367c1b8e1aa
+yoke-derive 0.8.4 | Unicode-3.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/yoke-derive/0.8.4 | licenses/dependency-texts-06.txt #f367c1b8e1aa
+zerofrom 0.1.8 | Unicode-3.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/zerofrom/0.1.8 | licenses/dependency-texts-06.txt #f367c1b8e1aa
+zerofrom-derive 0.1.8 | Unicode-3.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/zerofrom-derive/0.1.8 | licenses/dependency-texts-06.txt #f367c1b8e1aa
+zerotrie 0.2.5 | Unicode-3.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/zerotrie/0.2.5 | licenses/dependency-texts-06.txt #f367c1b8e1aa
+zerovec 0.11.9 | Unicode-3.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/zerovec/0.11.9 | licenses/dependency-texts-06.txt #f367c1b8e1aa
+zerovec-derive 0.11.7 | Unicode-3.0 | desktop-Linux,desktop-Windows | https://crates.io/crates/zerovec-derive/0.11.7 | licenses/dependency-texts-06.txt #f367c1b8e1aa
+zlib-rs 0.6.8 | Zlib | desktop-Linux,desktop-Windows | https://crates.io/crates/zlib-rs/0.6.8 | licenses/dependency-texts-06.txt #e72111c52b7d
+zmij 1.0.23 | MIT | desktop-Linux,desktop-Windows | https://crates.io/crates/zmij/1.0.23 | licenses/dependency-texts-01.txt #23f18e03dc49
+
+Other selected Rust build/dev-only graph candidates
+--------------------------------------------------
+autocfg 1.5.1 | Apache-2.0 OR MIT | https://crates.io/crates/autocfg/1.5.1
+cargo_toml 1.0.1 | Apache-2.0 OR MIT | https://crates.io/crates/cargo_toml/1.0.1
+cc 1.10.0 | MIT OR Apache-2.0 | https://crates.io/crates/cc/1.10.0
+cfg-expr 0.20.11 | MIT OR Apache-2.0 | https://crates.io/crates/cfg-expr/0.20.11
+embed-resource 3.0.12 | MIT | https://crates.io/crates/embed-resource/3.0.12
+find-msvc-tools 0.1.15 | MIT OR Apache-2.0 | https://crates.io/crates/find-msvc-tools/0.1.15
+phf_codegen 0.14.0 | MIT | https://crates.io/crates/phf_codegen/0.14.0
+pkg-config 0.3.34 | MIT OR Apache-2.0 | https://crates.io/crates/pkg-config/0.3.34
+rustc_version 0.4.1 | MIT OR Apache-2.0 | https://crates.io/crates/rustc_version/0.4.1
+shlex 2.0.1 | MIT OR Apache-2.0 | https://crates.io/crates/shlex/2.0.1
+static_vcruntime 3.0.0 | MIT OR Apache-2.0 OR Zlib | https://crates.io/crates/static_vcruntime/3.0.0
+string_cache_codegen 0.11.2 | MIT OR Apache-2.0 | https://crates.io/crates/string_cache_codegen/0.11.2
+system-deps 7.0.8 | MIT OR Apache-2.0 | https://crates.io/crates/system-deps/7.0.8
+system-deps 9.0.1 | MIT OR Apache-2.0 | https://crates.io/crates/system-deps/9.0.1
+target-lexicon 0.13.5 | Apache-2.0 WITH LLVM-exception | https://crates.io/crates/target-lexicon/0.13.5
+tauri-build 2.8.1 | Apache-2.0 OR MIT | https://crates.io/crates/tauri-build/2.8.1
+tauri-plugin 2.8.1 | Apache-2.0 OR MIT | https://crates.io/crates/tauri-plugin/2.8.1
+tauri-winres 0.3.7 | MIT | https://crates.io/crates/tauri-winres/0.3.7
+version-compare 0.2.1 | MIT | https://crates.io/crates/version-compare/0.2.1
+version_check 0.9.5 | MIT/Apache-2.0 | https://crates.io/crates/version_check/0.9.5
+vswhom 0.1.0 | MIT | https://crates.io/crates/vswhom/0.1.0
+vswhom-sys 0.1.3 | MIT | https://crates.io/crates/vswhom-sys/0.1.3
+winreg 0.56.0 | MIT | https://crates.io/crates/winreg/0.56.0
+
+Locked npm non-dev package candidates
+-------------------------------------
+@tauri-apps/api 2.13.0 | Apache-2.0 OR MIT | https://www.npmjs.com/package/@tauri-apps/api/v/2.13.0 | licenses/dependency-texts-01.txt #0d542e0c8804; licenses/dependency-texts-04.txt #9dd42ea92cff
+@tauri-apps/plugin-dialog 2.9.0 | MIT OR Apache-2.0 | https://www.npmjs.com/package/@tauri-apps/plugin-dialog/v/2.9.0 | licenses/dependency-texts-06.txt #eb8a6c846304
+@types/debug 4.1.13 | MIT | https://www.npmjs.com/package/@types/debug/v/4.1.13 | licenses/dependency-texts-05.txt #c2cfccb812fe
+@types/estree 1.0.10 | MIT | https://www.npmjs.com/package/@types/estree/v/1.0.10 | licenses/dependency-texts-05.txt #c2cfccb812fe
+@types/estree-jsx 1.0.5 | MIT | https://www.npmjs.com/package/@types/estree-jsx/v/1.0.5 | licenses/dependency-texts-05.txt #c2cfccb812fe
+@types/hast 3.0.5 | MIT | https://www.npmjs.com/package/@types/hast/v/3.0.5 | licenses/dependency-texts-05.txt #c2cfccb812fe
+@types/mdast 4.0.4 | MIT | https://www.npmjs.com/package/@types/mdast/v/4.0.4 | licenses/dependency-texts-05.txt #c2cfccb812fe
+@types/ms 2.1.0 | MIT | https://www.npmjs.com/package/@types/ms/v/2.1.0 | licenses/dependency-texts-05.txt #c2cfccb812fe
+@types/react 19.3.0 | MIT | https://www.npmjs.com/package/@types/react/v/19.3.0 | licenses/dependency-texts-05.txt #c2cfccb812fe
+@types/trusted-types 2.0.7 | MIT | https://www.npmjs.com/package/@types/trusted-types/v/2.0.7 | licenses/dependency-texts-05.txt #c2cfccb812fe
+@types/unist 3.0.3 | MIT | https://www.npmjs.com/package/@types/unist/v/3.0.3 | licenses/dependency-texts-05.txt #c2cfccb812fe
+@ungap/structured-clone 1.4.0 | ISC | https://www.npmjs.com/package/@ungap/structured-clone/v/1.4.0 | licenses/dependency-texts-06.txt #dc6d4961d8b6
+bail 2.0.2 | MIT | https://www.npmjs.com/package/bail/v/2.0.2 | licenses/dependency-texts-03.txt #63cb98b3f6ab
+ccount 2.0.1 | MIT | https://www.npmjs.com/package/ccount/v/2.0.1 | licenses/dependency-texts-03.txt #63cb98b3f6ab
+character-entities 2.0.2 | MIT | https://www.npmjs.com/package/character-entities/v/2.0.2 | licenses/dependency-texts-03.txt #63cb98b3f6ab
+character-entities-html4 2.1.0 | MIT | https://www.npmjs.com/package/character-entities-html4/v/2.1.0 | licenses/dependency-texts-03.txt #63cb98b3f6ab
+character-entities-legacy 3.0.0 | MIT | https://www.npmjs.com/package/character-entities-legacy/v/3.0.0 | licenses/dependency-texts-03.txt #63cb98b3f6ab
+character-reference-invalid 2.0.1 | MIT | https://www.npmjs.com/package/character-reference-invalid/v/2.0.1 | licenses/dependency-texts-03.txt #63cb98b3f6ab
+comma-separated-tokens 2.0.3 | MIT | https://www.npmjs.com/package/comma-separated-tokens/v/2.0.3 | licenses/dependency-texts-06.txt #ca4662cb5d1b
+csstype 3.2.3 | MIT | https://www.npmjs.com/package/csstype/v/3.2.3 | licenses/dependency-texts-01.txt #11d55bd4541c
+debug 4.4.3 | MIT | https://www.npmjs.com/package/debug/v/4.4.3 | licenses/dependency-texts-02.txt #3a61c6c96caf
+decode-named-character-reference 1.3.0 | MIT | https://www.npmjs.com/package/decode-named-character-reference/v/1.3.0 | licenses/dependency-texts-06.txt #dd1081884a92
+dequal 2.0.3 | MIT | https://www.npmjs.com/package/dequal/v/2.0.3 | licenses/dependency-texts-02.txt #306fa513e39b
+devlop 1.1.0 | MIT | https://www.npmjs.com/package/devlop/v/1.1.0 | licenses/dependency-texts-03.txt #6f296a5eccc1
+dompurify 3.4.15 | (MPL-2.0 OR Apache-2.0) | https://www.npmjs.com/package/dompurify/v/3.4.15 | licenses/dependency-texts-06.txt #cfc7749b96f6; licenses/dependency-texts-06.txt #fab3dd6bdab2
+estree-util-is-identifier-name 3.0.0 | MIT | https://www.npmjs.com/package/estree-util-is-identifier-name/v/3.0.0 | licenses/dependency-texts-02.txt #536804b3adbf
+extend 3.0.2 | MIT | https://www.npmjs.com/package/extend/v/3.0.2 | licenses/dependency-texts-04.txt #97af7428f93a
+hast-util-to-jsx-runtime 2.3.7 | MIT | https://www.npmjs.com/package/hast-util-to-jsx-runtime/v/2.3.7 | licenses/dependency-texts-06.txt #dd1081884a92
+hast-util-whitespace 3.0.0 | MIT | https://www.npmjs.com/package/hast-util-whitespace/v/3.0.0 | licenses/dependency-texts-06.txt #ca4662cb5d1b
+html-url-attributes 3.0.1 | MIT | https://www.npmjs.com/package/html-url-attributes/v/3.0.1 | licenses/dependency-texts-06.txt #e18cf5173e92
+inline-style-parser 0.2.9 | MIT | https://www.npmjs.com/package/inline-style-parser/v/0.2.9 | licenses/dependency-texts-02.txt #395c95f20598
+is-alphabetical 2.0.1 | MIT | https://www.npmjs.com/package/is-alphabetical/v/2.0.1 | licenses/dependency-texts-06.txt #ca4662cb5d1b
+is-alphanumerical 2.0.1 | MIT | https://www.npmjs.com/package/is-alphanumerical/v/2.0.1 | licenses/dependency-texts-06.txt #ca4662cb5d1b
+is-decimal 2.0.1 | MIT | https://www.npmjs.com/package/is-decimal/v/2.0.1 | licenses/dependency-texts-06.txt #ca4662cb5d1b
+is-hexadecimal 2.0.1 | MIT | https://www.npmjs.com/package/is-hexadecimal/v/2.0.1 | licenses/dependency-texts-06.txt #ca4662cb5d1b
+is-plain-obj 4.1.0 | MIT | https://www.npmjs.com/package/is-plain-obj/v/4.1.0 | licenses/dependency-texts-02.txt #5c932d88256b
+longest-streak 3.1.0 | MIT | https://www.npmjs.com/package/longest-streak/v/3.1.0 | licenses/dependency-texts-04.txt #9f084fac69d8
+marked 14.0.0 | MIT | https://www.npmjs.com/package/marked/v/14.0.0 | licenses/dependency-texts-04.txt #8e3a3f82f59a
+mdast-util-from-markdown 2.1.0 | MIT | https://www.npmjs.com/package/mdast-util-from-markdown/v/2.1.0 | licenses/dependency-texts-06.txt #dd1081884a92
+mdast-util-mdx-expression 2.0.1 | MIT | https://www.npmjs.com/package/mdast-util-mdx-expression/v/2.0.1 | licenses/dependency-texts-02.txt #536804b3adbf
+mdast-util-mdx-jsx 3.2.0 | MIT | https://www.npmjs.com/package/mdast-util-mdx-jsx/v/3.2.0 | licenses/dependency-texts-02.txt #536804b3adbf
+mdast-util-mdxjs-esm 2.0.1 | MIT | https://www.npmjs.com/package/mdast-util-mdxjs-esm/v/2.0.1 | licenses/dependency-texts-02.txt #536804b3adbf
+mdast-util-phrasing 4.1.0 | MIT | https://www.npmjs.com/package/mdast-util-phrasing/v/4.1.0 | licenses/dependency-texts-05.txt #b6d1a4e1831b
+mdast-util-to-hast 13.2.1 | MIT | https://www.npmjs.com/package/mdast-util-to-hast/v/13.2.1 | licenses/dependency-texts-06.txt #ca4662cb5d1b
+mdast-util-to-markdown 2.2.1 | MIT | https://www.npmjs.com/package/mdast-util-to-markdown/v/2.2.1 | licenses/dependency-texts-06.txt #dd1081884a92
+mdast-util-to-string 4.0.0 | MIT | https://www.npmjs.com/package/mdast-util-to-string/v/4.0.0 | licenses/dependency-texts-03.txt #63cb98b3f6ab
+micromark 4.0.3 | MIT | https://www.npmjs.com/package/micromark/v/4.0.3 | licenses/dependency-texts-06.txt #dd1081884a92
+micromark-core-commonmark 2.0.4 | MIT | https://www.npmjs.com/package/micromark-core-commonmark/v/2.0.4 | licenses/dependency-texts-06.txt #dd1081884a92
+micromark-factory-destination 2.0.1 | MIT | https://www.npmjs.com/package/micromark-factory-destination/v/2.0.1 | licenses/dependency-texts-06.txt #dd1081884a92
+micromark-factory-label 2.0.1 | MIT | https://www.npmjs.com/package/micromark-factory-label/v/2.0.1 | licenses/dependency-texts-06.txt #dd1081884a92
+micromark-factory-space 2.1.0 | MIT | https://www.npmjs.com/package/micromark-factory-space/v/2.1.0 | licenses/dependency-texts-06.txt #dd1081884a92
+micromark-factory-title 2.0.1 | MIT | https://www.npmjs.com/package/micromark-factory-title/v/2.0.1 | licenses/dependency-texts-06.txt #dd1081884a92
+micromark-factory-whitespace 2.0.1 | MIT | https://www.npmjs.com/package/micromark-factory-whitespace/v/2.0.1 | licenses/dependency-texts-06.txt #dd1081884a92
+micromark-util-character 2.1.1 | MIT | https://www.npmjs.com/package/micromark-util-character/v/2.1.1 | licenses/dependency-texts-06.txt #dd1081884a92
+micromark-util-chunked 2.0.1 | MIT | https://www.npmjs.com/package/micromark-util-chunked/v/2.0.1 | licenses/dependency-texts-06.txt #dd1081884a92
+micromark-util-classify-character 2.0.1 | MIT | https://www.npmjs.com/package/micromark-util-classify-character/v/2.0.1 | licenses/dependency-texts-06.txt #dd1081884a92
+micromark-util-combine-extensions 2.0.1 | MIT | https://www.npmjs.com/package/micromark-util-combine-extensions/v/2.0.1 | licenses/dependency-texts-06.txt #dd1081884a92
+micromark-util-decode-numeric-character-reference 2.0.2 | MIT | https://www.npmjs.com/package/micromark-util-decode-numeric-character-reference/v/2.0.2 | licenses/dependency-texts-06.txt #dd1081884a92
+micromark-util-decode-string 2.0.1 | MIT | https://www.npmjs.com/package/micromark-util-decode-string/v/2.0.1 | licenses/dependency-texts-06.txt #dd1081884a92
+micromark-util-edit-map 1.0.0 | MIT | https://www.npmjs.com/package/micromark-util-edit-map/v/1.0.0 | licenses/dependency-texts-06.txt #dd1081884a92
+micromark-util-encode 2.0.1 | MIT | https://www.npmjs.com/package/micromark-util-encode/v/2.0.1 | licenses/dependency-texts-06.txt #dd1081884a92
+micromark-util-html-tag-name 2.0.1 | MIT | https://www.npmjs.com/package/micromark-util-html-tag-name/v/2.0.1 | licenses/dependency-texts-06.txt #dd1081884a92
+micromark-util-normalize-identifier 2.0.1 | MIT | https://www.npmjs.com/package/micromark-util-normalize-identifier/v/2.0.1 | licenses/dependency-texts-06.txt #dd1081884a92
+micromark-util-resolve-all 2.0.1 | MIT | https://www.npmjs.com/package/micromark-util-resolve-all/v/2.0.1 | licenses/dependency-texts-06.txt #dd1081884a92
+micromark-util-sanitize-uri 2.0.1 | MIT | https://www.npmjs.com/package/micromark-util-sanitize-uri/v/2.0.1 | licenses/dependency-texts-06.txt #dd1081884a92
+micromark-util-subtokenize 2.1.0 | MIT | https://www.npmjs.com/package/micromark-util-subtokenize/v/2.1.0 | licenses/dependency-texts-06.txt #dd1081884a92
+micromark-util-symbol 2.0.1 | MIT | https://www.npmjs.com/package/micromark-util-symbol/v/2.0.1 | licenses/dependency-texts-06.txt #dd1081884a92
+micromark-util-types 2.0.3 | MIT | https://www.npmjs.com/package/micromark-util-types/v/2.0.3 | licenses/dependency-texts-06.txt #dd1081884a92
+monaco-editor 0.57.0 | MIT | https://www.npmjs.com/package/monaco-editor/v/0.57.0 | licenses/monaco-editor-0.57.0/LICENSE; licenses/monaco-editor-0.57.0/ThirdPartyNotices.txt
+ms 2.1.3 | MIT | https://www.npmjs.com/package/ms/v/2.1.3 | licenses/dependency-texts-01.txt #1662fae9b531
+parse-entities 4.0.2 | MIT | https://www.npmjs.com/package/parse-entities/v/4.0.2 | licenses/dependency-texts-03.txt #5d0698266086
+@types/unist 2.0.11 | MIT | https://www.npmjs.com/package/@types/unist/v/2.0.11 | licenses/dependency-texts-05.txt #c2cfccb812fe
+property-information 7.2.0 | MIT | https://www.npmjs.com/package/property-information/v/7.2.0 | licenses/dependency-texts-03.txt #5d0698266086
+react 19.3.1 | MIT | https://www.npmjs.com/package/react/v/19.3.1 | licenses/dependency-texts-06.txt #da6d3703ed11
+react-dom 19.3.1 | MIT | https://www.npmjs.com/package/react-dom/v/19.3.1 | licenses/dependency-texts-06.txt #da6d3703ed11
+react-markdown 10.1.0 | MIT | https://www.npmjs.com/package/react-markdown/v/10.1.0 | licenses/dependency-texts-06.txt #f6196c64e144
+remark-parse 11.0.0 | MIT | https://www.npmjs.com/package/remark-parse/v/11.0.0 | licenses/dependency-texts-02.txt #413654b0a78b
+remark-rehype 11.1.2 | MIT | https://www.npmjs.com/package/remark-rehype/v/11.1.2 | licenses/dependency-texts-06.txt #dd1081884a92
+scheduler 0.28.0 | MIT | https://www.npmjs.com/package/scheduler/v/0.28.0 | licenses/dependency-texts-06.txt #da6d3703ed11
+space-separated-tokens 2.0.2 | MIT | https://www.npmjs.com/package/space-separated-tokens/v/2.0.2 | licenses/dependency-texts-06.txt #ca4662cb5d1b
+stringify-entities 4.0.4 | MIT | https://www.npmjs.com/package/stringify-entities/v/4.0.4 | licenses/dependency-texts-04.txt #9f084fac69d8
+style-to-object 2.0.2 | MIT | https://www.npmjs.com/package/style-to-object/v/2.0.2 | licenses/dependency-texts-03.txt #896c9fd6b5fc
+trim-lines 3.0.1 | MIT | https://www.npmjs.com/package/trim-lines/v/3.0.1 | licenses/dependency-texts-04.txt #9f084fac69d8
+trough 2.2.0 | MIT | https://www.npmjs.com/package/trough/v/2.2.0 | licenses/dependency-texts-03.txt #6c03fd41cfd7
+unified 11.0.5 | MIT | https://www.npmjs.com/package/unified/v/11.0.5 | licenses/dependency-texts-01.txt #05811400116e
+unist-util-is 6.0.1 | MIT | https://www.npmjs.com/package/unist-util-is/v/6.0.1 | licenses/dependency-texts-03.txt #82974dbf2639
+unist-util-position 5.0.0 | MIT | https://www.npmjs.com/package/unist-util-position/v/5.0.0 | licenses/dependency-texts-03.txt #63cb98b3f6ab
+unist-util-stringify-position 4.0.0 | MIT | https://www.npmjs.com/package/unist-util-stringify-position/v/4.0.0 | licenses/dependency-texts-06.txt #ca4662cb5d1b
+unist-util-visit 5.2.0 | MIT | https://www.npmjs.com/package/unist-util-visit/v/5.2.0 | licenses/dependency-texts-06.txt #dd1081884a92
+unist-util-visit-parents 6.1.0 | MIT | https://www.npmjs.com/package/unist-util-visit-parents/v/6.1.0 | licenses/dependency-texts-06.txt #dd1081884a92
+vfile 6.0.3 | MIT | https://www.npmjs.com/package/vfile/v/6.0.3 | licenses/dependency-texts-01.txt #05811400116e
+vfile-message 4.0.3 | MIT | https://www.npmjs.com/package/vfile-message/v/4.0.3 | licenses/dependency-texts-06.txt #dd1081884a92
+zwitch 2.0.4 | MIT | https://www.npmjs.com/package/zwitch/v/2.0.4 | licenses/dependency-texts-06.txt #ca4662cb5d1b
+
+Other npm lock entries marked dev (including optional platform tools)
+--------------------------------------------------------------------
+@oxc-project/types 0.155.0 | MIT | https://www.npmjs.com/package/@oxc-project/types/v/0.155.0
+@rolldown/binding-android-arm-eabi 1.2.15 | MIT | https://www.npmjs.com/package/@rolldown/binding-android-arm-eabi/v/1.2.15
+@rolldown/binding-android-arm64 1.2.15 | MIT | https://www.npmjs.com/package/@rolldown/binding-android-arm64/v/1.2.15
+@rolldown/binding-darwin-arm64 1.2.15 | MIT | https://www.npmjs.com/package/@rolldown/binding-darwin-arm64/v/1.2.15
+@rolldown/binding-darwin-x64 1.2.15 | MIT | https://www.npmjs.com/package/@rolldown/binding-darwin-x64/v/1.2.15
+@rolldown/binding-freebsd-x64 1.2.15 | MIT | https://www.npmjs.com/package/@rolldown/binding-freebsd-x64/v/1.2.15
+@rolldown/binding-linux-arm-gnueabihf 1.2.15 | MIT | https://www.npmjs.com/package/@rolldown/binding-linux-arm-gnueabihf/v/1.2.15
+@rolldown/binding-linux-arm64-gnu 1.2.15 | MIT | https://www.npmjs.com/package/@rolldown/binding-linux-arm64-gnu/v/1.2.15
+@rolldown/binding-linux-arm64-musl 1.2.15 | MIT | https://www.npmjs.com/package/@rolldown/binding-linux-arm64-musl/v/1.2.15
+@rolldown/binding-linux-ppc64-gnu 1.2.15 | MIT | https://www.npmjs.com/package/@rolldown/binding-linux-ppc64-gnu/v/1.2.15
+@rolldown/binding-linux-s390x-gnu 1.2.15 | MIT | https://www.npmjs.com/package/@rolldown/binding-linux-s390x-gnu/v/1.2.15
+@rolldown/binding-linux-x64-gnu 1.2.15 | MIT | https://www.npmjs.com/package/@rolldown/binding-linux-x64-gnu/v/1.2.15
+@rolldown/binding-linux-x64-musl 1.2.15 | MIT | https://www.npmjs.com/package/@rolldown/binding-linux-x64-musl/v/1.2.15
+@rolldown/binding-openharmony-arm64 1.2.15 | MIT | https://www.npmjs.com/package/@rolldown/binding-openharmony-arm64/v/1.2.15
+@rolldown/binding-win32-arm64-msvc 1.2.15 | MIT | https://www.npmjs.com/package/@rolldown/binding-win32-arm64-msvc/v/1.2.15
+@rolldown/binding-win32-x64-msvc 1.2.15 | MIT | https://www.npmjs.com/package/@rolldown/binding-win32-x64-msvc/v/1.2.15
+@rolldown/pluginutils 1.0.1 | MIT | https://www.npmjs.com/package/@rolldown/pluginutils/v/1.0.1
+@tauri-apps/cli 2.13.1 | Apache-2.0 OR MIT | https://www.npmjs.com/package/@tauri-apps/cli/v/2.13.1
+@tauri-apps/cli-darwin-arm64 2.13.1 | Apache-2.0 OR MIT | https://www.npmjs.com/package/@tauri-apps/cli-darwin-arm64/v/2.13.1
+@tauri-apps/cli-darwin-x64 2.13.1 | Apache-2.0 OR MIT | https://www.npmjs.com/package/@tauri-apps/cli-darwin-x64/v/2.13.1
+@tauri-apps/cli-linux-arm-gnueabihf 2.13.1 | Apache-2.0 OR MIT | https://www.npmjs.com/package/@tauri-apps/cli-linux-arm-gnueabihf/v/2.13.1
+@tauri-apps/cli-linux-arm64-gnu 2.13.1 | Apache-2.0 OR MIT | https://www.npmjs.com/package/@tauri-apps/cli-linux-arm64-gnu/v/2.13.1
+@tauri-apps/cli-linux-arm64-musl 2.13.1 | Apache-2.0 OR MIT | https://www.npmjs.com/package/@tauri-apps/cli-linux-arm64-musl/v/2.13.1
+@tauri-apps/cli-linux-riscv64-gnu 2.13.1 | Apache-2.0 OR MIT | https://www.npmjs.com/package/@tauri-apps/cli-linux-riscv64-gnu/v/2.13.1
+@tauri-apps/cli-linux-x64-gnu 2.13.1 | Apache-2.0 OR MIT | https://www.npmjs.com/package/@tauri-apps/cli-linux-x64-gnu/v/2.13.1
+@tauri-apps/cli-linux-x64-musl 2.13.1 | Apache-2.0 OR MIT | https://www.npmjs.com/package/@tauri-apps/cli-linux-x64-musl/v/2.13.1
+@tauri-apps/cli-win32-arm64-msvc 2.13.1 | Apache-2.0 OR MIT | https://www.npmjs.com/package/@tauri-apps/cli-win32-arm64-msvc/v/2.13.1
+@tauri-apps/cli-win32-ia32-msvc 2.13.1 | Apache-2.0 OR MIT | https://www.npmjs.com/package/@tauri-apps/cli-win32-ia32-msvc/v/2.13.1
+@tauri-apps/cli-win32-x64-msvc 2.13.1 | Apache-2.0 OR MIT | https://www.npmjs.com/package/@tauri-apps/cli-win32-x64-msvc/v/2.13.1
+@types/react-dom 19.3.0 | MIT | https://www.npmjs.com/package/@types/react-dom/v/19.3.0
+@typescript/typescript-aix-ppc64 7.0.2 | Apache-2.0 | https://www.npmjs.com/package/@typescript/typescript-aix-ppc64/v/7.0.2
+@typescript/typescript-darwin-arm64 7.0.2 | Apache-2.0 | https://www.npmjs.com/package/@typescript/typescript-darwin-arm64/v/7.0.2
+@typescript/typescript-darwin-x64 7.0.2 | Apache-2.0 | https://www.npmjs.com/package/@typescript/typescript-darwin-x64/v/7.0.2
+@typescript/typescript-freebsd-arm64 7.0.2 | Apache-2.0 | https://www.npmjs.com/package/@typescript/typescript-freebsd-arm64/v/7.0.2
+@typescript/typescript-freebsd-x64 7.0.2 | Apache-2.0 | https://www.npmjs.com/package/@typescript/typescript-freebsd-x64/v/7.0.2
+@typescript/typescript-linux-arm 7.0.2 | Apache-2.0 | https://www.npmjs.com/package/@typescript/typescript-linux-arm/v/7.0.2
+@typescript/typescript-linux-arm64 7.0.2 | Apache-2.0 | https://www.npmjs.com/package/@typescript/typescript-linux-arm64/v/7.0.2
+@typescript/typescript-linux-loong64 7.0.2 | Apache-2.0 | https://www.npmjs.com/package/@typescript/typescript-linux-loong64/v/7.0.2
+@typescript/typescript-linux-mips64el 7.0.2 | Apache-2.0 | https://www.npmjs.com/package/@typescript/typescript-linux-mips64el/v/7.0.2
+@typescript/typescript-linux-ppc64 7.0.2 | Apache-2.0 | https://www.npmjs.com/package/@typescript/typescript-linux-ppc64/v/7.0.2
+@typescript/typescript-linux-riscv64 7.0.2 | Apache-2.0 | https://www.npmjs.com/package/@typescript/typescript-linux-riscv64/v/7.0.2
+@typescript/typescript-linux-s390x 7.0.2 | Apache-2.0 | https://www.npmjs.com/package/@typescript/typescript-linux-s390x/v/7.0.2
+@typescript/typescript-linux-x64 7.0.2 | Apache-2.0 | https://www.npmjs.com/package/@typescript/typescript-linux-x64/v/7.0.2
+@typescript/typescript-netbsd-arm64 7.0.2 | Apache-2.0 | https://www.npmjs.com/package/@typescript/typescript-netbsd-arm64/v/7.0.2
+@typescript/typescript-netbsd-x64 7.0.2 | Apache-2.0 | https://www.npmjs.com/package/@typescript/typescript-netbsd-x64/v/7.0.2
+@typescript/typescript-openbsd-arm64 7.0.2 | Apache-2.0 | https://www.npmjs.com/package/@typescript/typescript-openbsd-arm64/v/7.0.2
+@typescript/typescript-openbsd-x64 7.0.2 | Apache-2.0 | https://www.npmjs.com/package/@typescript/typescript-openbsd-x64/v/7.0.2
+@typescript/typescript-sunos-x64 7.0.2 | Apache-2.0 | https://www.npmjs.com/package/@typescript/typescript-sunos-x64/v/7.0.2
+@typescript/typescript-win32-arm64 7.0.2 | Apache-2.0 | https://www.npmjs.com/package/@typescript/typescript-win32-arm64/v/7.0.2
+@typescript/typescript-win32-x64 7.0.2 | Apache-2.0 | https://www.npmjs.com/package/@typescript/typescript-win32-x64/v/7.0.2
+@vitejs/plugin-react 6.1.2 | MIT | https://www.npmjs.com/package/@vitejs/plugin-react/v/6.1.2
+detect-libc 2.1.2 | Apache-2.0 | https://www.npmjs.com/package/detect-libc/v/2.1.2
+fdir 6.5.0 | MIT | https://www.npmjs.com/package/fdir/v/6.5.0
+fsevents 2.3.3 | MIT | https://www.npmjs.com/package/fsevents/v/2.3.3
+lightningcss 1.33.0 | MPL-2.0 | https://www.npmjs.com/package/lightningcss/v/1.33.0
+lightningcss-android-arm64 1.33.0 | MPL-2.0 | https://www.npmjs.com/package/lightningcss-android-arm64/v/1.33.0
+lightningcss-darwin-arm64 1.33.0 | MPL-2.0 | https://www.npmjs.com/package/lightningcss-darwin-arm64/v/1.33.0
+lightningcss-darwin-x64 1.33.0 | MPL-2.0 | https://www.npmjs.com/package/lightningcss-darwin-x64/v/1.33.0
+lightningcss-freebsd-x64 1.33.0 | MPL-2.0 | https://www.npmjs.com/package/lightningcss-freebsd-x64/v/1.33.0
+lightningcss-linux-arm-gnueabihf 1.33.0 | MPL-2.0 | https://www.npmjs.com/package/lightningcss-linux-arm-gnueabihf/v/1.33.0
+lightningcss-linux-arm64-gnu 1.33.0 | MPL-2.0 | https://www.npmjs.com/package/lightningcss-linux-arm64-gnu/v/1.33.0
+lightningcss-linux-arm64-musl 1.33.0 | MPL-2.0 | https://www.npmjs.com/package/lightningcss-linux-arm64-musl/v/1.33.0
+lightningcss-linux-x64-gnu 1.33.0 | MPL-2.0 | https://www.npmjs.com/package/lightningcss-linux-x64-gnu/v/1.33.0
+lightningcss-linux-x64-musl 1.33.0 | MPL-2.0 | https://www.npmjs.com/package/lightningcss-linux-x64-musl/v/1.33.0
+lightningcss-win32-arm64-msvc 1.33.0 | MPL-2.0 | https://www.npmjs.com/package/lightningcss-win32-arm64-msvc/v/1.33.0
+lightningcss-win32-x64-msvc 1.33.0 | MPL-2.0 | https://www.npmjs.com/package/lightningcss-win32-x64-msvc/v/1.33.0
+nanoid 3.3.20 | MIT | https://www.npmjs.com/package/nanoid/v/3.3.20
+picocolors 1.1.1 | ISC | https://www.npmjs.com/package/picocolors/v/1.1.1
+picomatch 4.0.7 | MIT | https://www.npmjs.com/package/picomatch/v/4.0.7
+postcss 8.5.31 | MIT | https://www.npmjs.com/package/postcss/v/8.5.31
+rolldown 1.2.15 | MIT | https://www.npmjs.com/package/rolldown/v/1.2.15
+source-map-js 1.2.2 | BSD-3-Clause | https://www.npmjs.com/package/source-map-js/v/1.2.2
+tinyglobby 0.2.17 | MIT | https://www.npmjs.com/package/tinyglobby/v/0.2.17
+typescript 7.0.2 | Apache-2.0 | https://www.npmjs.com/package/typescript/v/7.0.2
+vite 8.3.5 | MIT | https://www.npmjs.com/package/vite/v/8.3.5
