@@ -6,7 +6,7 @@ from ctypes import wintypes as w
 import os
 import re
 import sys
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import signal
 import time
 
@@ -72,6 +72,8 @@ class WindowsCommandJob:
             ("AssignProcessToJobObject", [H, H], w.BOOL),
             ("QueryInformationJobObject", [H, ctypes.c_int, ptr, D, ptr], w.BOOL),
             ("TerminateJobObject", [H, w.UINT], w.BOOL),
+            ("TerminateProcess", [H, w.UINT], w.BOOL),
+            ("WaitForSingleObject", [H, D], D),
             ("OpenProcess", [D, w.BOOL, D], H),
             ("IsProcessInJob", [H, H, ctypes.POINTER(w.BOOL)], w.BOOL),
             ("QueryFullProcessImageNameW", [H, D, w.LPWSTR, ctypes.POINTER(D)], w.BOOL),
@@ -174,6 +176,88 @@ class WindowsCommandJob:
             finally:
                 self.k.CloseHandle(handle)
         return sorted(set(names)) or ["unavailable"]
+
+    def _complete_pids(self):
+        # Unlike diagnostic basenames, this snapshot is a precondition for
+        # successful cleanup. Incomplete/truncated/changing lists fail closed.
+        capacity = 256
+        class Pids(ctypes.Structure):
+            _fields_ = [("assigned", w.DWORD), ("listed", w.DWORD),
+                        ("pids", ctypes.c_size_t * capacity)]
+        info = Pids()
+        require(self.k.QueryInformationJobObject(self.handle, 3, ctypes.byref(info),
+                                                ctypes.sizeof(info), None),
+                "Unable to enumerate command Job for MSVC helper cleanup")
+        require(info.assigned == info.listed <= capacity,
+                "Incomplete command Job process list")
+        pids = set(info.pids[:info.listed])
+        require(0 not in pids and len(pids) == info.listed == self.active_count(),
+                "Command Job process list changed")
+        return pids
+
+    def _owned_live(self, handle):
+        owned = w.BOOL()
+        require(self.k.IsProcessInJob(handle, self.handle, ctypes.byref(owned)) and owned.value,
+                "Unable to confirm MSVC helper belongs to command Job")
+        require(self.k.WaitForSingleObject(handle, 0) == 258,  # WAIT_TIMEOUT: still live
+                "Command Job process changed during MSVC helper verification")
+
+    def retire_msvc_helpers(self, verify):
+        """Only successful command's exclusively verified MSVC helpers may be retired."""
+        pids = self._complete_pids()
+        if not pids:
+            return True
+        handles = []
+        primary = None
+        verified = set()
+        verification_end = time.monotonic() + 30
+        try:
+            for pid in sorted(pids):
+                # Keep exact process handles open through proof and termination.
+                # QUERY_LIMITED_INFORMATION | SYNCHRONIZE | TERMINATE.
+                handle = self.k.OpenProcess(0x101001, False, pid)
+                require(handle, "Unable to open command Job process for verification")
+                handles.append(handle)
+                self._owned_live(handle)
+                buf = ctypes.create_unicode_buffer(32768)
+                size = w.DWORD(len(buf))
+                require(self.k.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)),
+                        "Unable to verify command Job executable")
+                if PureWindowsPath(buf.value).name.lower() != "vctip.exe":
+                    return False
+                if buf.value not in verified:
+                    require(time.monotonic() < verification_end, "MSVC helper source verification timed out")
+                    if not verify(buf.value):
+                        print("Command Job: MSVC helper source could not be verified", file=sys.stderr, flush=True)
+                        return False
+                    verified.add(buf.value)
+            require(time.monotonic() < verification_end, "MSVC helper source verification timed out")
+            # Validate the entire residual set before killing any helper.
+            require(self._complete_pids() == pids, "Command Job changed during MSVC helper verification")
+            for handle in handles:
+                self._owned_live(handle)
+            for handle in handles:
+                require(self.k.TerminateProcess(handle, 1), "Unable to terminate verified MSVC helper")
+            cleanup_end = time.monotonic() + 5
+            for handle in handles:
+                milliseconds = max(0, int((cleanup_end - time.monotonic()) * 1000))
+                require(self.k.WaitForSingleObject(handle, milliseconds) == 0,
+                        "MSVC helper termination was not confirmed")
+            require(not self.active(), "Live processes remain after MSVC helper cleanup")
+        except BaseException as error:
+            primary = error
+            raise
+        finally:
+            closed = [self.k.CloseHandle(handle) for handle in handles]
+            if not all(closed):
+                reason = "Unable to close verified MSVC helper process handles"
+                if primary is not None:
+                    from release_package import safe_error
+                    raise RuntimeError(f"{safe_error(primary)}; {reason}") from primary
+                raise RuntimeError(reason)
+        print(f"Command Job: verified and retired {len(handles)} MSVC vctip.exe helper(s); active=0",
+              file=sys.stderr, flush=True)
+        return True
 
     def terminate(self):
         require(self.k.TerminateJobObject(self.handle, 1), "Unable to terminate command Job")
