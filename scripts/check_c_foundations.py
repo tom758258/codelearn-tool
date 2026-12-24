@@ -8,6 +8,11 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+# Every curriculum check is a Python assertion; optimization must not turn
+# structure, compilation, output or exit-code validation into a false PASS.
+if not __debug__:
+    raise RuntimeError("Curriculum verification requires Python assertions enabled; disable optimization")
+
 ROOT = Path(__file__).resolve().parents[1]
 COURSE = ROOT / "courses" / "c-foundations"
 EXPECTED = {

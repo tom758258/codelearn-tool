@@ -54,6 +54,8 @@ AFTER_TOOLS = (
     "source-unchanged", "candidate-unchanged",
 )
 TESTS = {"test-build": 2, "test-run": 3, "test-debug": 3, "msys2-read-only": 1, "test-tauri-toolchain": 5}
+APPEARANCE_RESULT = {"tests": 5, "passed": 5, "failed": 0, "cancelled": 0, "skipped": 0, "todo": 0}
+COURSE_RESULT = "Verified 17 chapters, 51 reading blocks, 68 core questions and 6 challenges with matching solutions, and 17 compiled and executed C programs."
 REQUIRED_TOOLS = ("git", "node", "npm", "rustc", "cargo", "rustfmt", "clippy", "python", "markdown", "gcc", "gdb")
 
 
@@ -172,12 +174,14 @@ def cargo_test(args, env, minimum=1, expected=None, expected_ignored=None):
     out = command(args, env=env, capture=True)
     # Rust's libtest summaries cover every test executable; zero-test auxiliary
     # binaries may exist but every required group must run nonzero real tests.
-    summaries = re.findall(r"test result: ok\. (\d+) passed; (\d+) failed; (\d+) ignored;",
-                           out)
-    require(bool(summaries), "No Rust test result summaries")
-    passed = sum(int(row[0]) for row in summaries)
-    failed = sum(int(row[1]) for row in summaries)
-    ignored = sum(int(row[2]) for row in summaries)
+    lines = re.findall(r"(?m)^test result:.*$", out)
+    summaries = [re.fullmatch(
+        r"test result: ok\. (\d+) passed; (\d+) failed; (\d+) ignored;.*", line
+    ) for line in lines]
+    require(bool(summaries) and all(summaries), "Missing, failed or malformed Rust test result summary")
+    passed = sum(int(row[1]) for row in summaries)
+    failed = sum(int(row[2]) for row in summaries)
+    ignored = sum(int(row[3]) for row in summaries)
     require(failed == 0 and passed >= minimum, "Required Rust test group executed zero or failed tests")
     require(expected is None or passed == expected, "Unexpected required Rust test count")
     require(expected_ignored is None or ignored == expected_ignored,
@@ -189,20 +193,36 @@ def cargo_test(args, env, minimum=1, expected=None, expected_ignored=None):
 def node_tests(env):
     out = command(["node", "--test", "tests/appearance.test.mjs"], cwd=ROOT / DESKTOP,
                   env=env, capture=True)
-    # Node 24 default reporters may emit TAP or spec summary.
-    passed = re.search(r"(?m)^\s*(?:#|ℹ)\s*pass\s+(\d+)\s*$", out)
-    failed = re.search(r"(?m)^\s*(?:#|ℹ)\s*fail\s+(\d+)\s*$", out)
-    require(passed and failed and int(passed[1]) > 0 and int(failed[1]) == 0,
-            "Appearance tests did not execute successfully")
-    return {"passed": int(passed[1])}
+    # Node 24 reporters use the same counters under spec (ℹ) and TAP (#).
+    # A zero exit code alone permits skip, todo and filtered/empty suites.
+    names = {"tests": "tests", "pass": "passed", "fail": "failed",
+             "cancelled": "cancelled", "skipped": "skipped", "todo": "todo"}
+    result = {}
+    reporter = None
+    for line in out.splitlines():
+        match = re.fullmatch(r"\s*([#ℹ])\s*(" + "|".join(names) + r")\b(.*)", line)
+        if not match:
+            continue
+        marker, name, count = match.groups()
+        key = names[name]
+        require((reporter is None or reporter == marker) and key not in result and
+                re.fullmatch(r"[ \t]+[0-9]+[ \t]*", count),
+                "Duplicate, mixed or malformed appearance test summary")
+        reporter = marker
+        result[key] = int(count)
+    require(result == APPEARANCE_RESULT,
+            "Appearance tests must execute all five tests with no failures, cancellations, skips or todos")
+    return result
 
 
 def python_tests(script, env):
     out = command([sys.executable, "-B", script], env=env, capture=True)
-    counts = re.findall(r"Ran (\d+) tests? in", out)
-    require(counts and int(counts[-1]) > 0 and re.search(r"(?m)^OK\s*$", out),
-            "Required Python tests did not execute successfully")
-    return {"passed": int(counts[-1])}
+    counts = re.findall(r"(?m)^Ran (.*)$", out)
+    outcomes = re.findall(r"(?m)^(?:OK|FAILED)\b.*$", out)
+    count = re.fullmatch(r"([0-9]+) tests? in [0-9.]+s", counts[0]) if len(counts) == 1 else None
+    require(count and int(count[1]) > 0 and outcomes == ["OK"],
+            "Required Python tests did not execute successfully without skips")
+    return {"passed": int(count[1])}
 
 
 def check_help_assets():
@@ -213,7 +233,7 @@ def check_help_assets():
 
 def course_check(env):
     out = command([sys.executable, "-B", "scripts/check_c_foundations.py"], env=env, capture=True)
-    require("Verified 17 chapters, 51 reading blocks, 68 core questions and 6 challenges with matching solutions, and 17 compiled and executed C programs." in out,
+    require(out.strip() == COURSE_RESULT,
             "Incomplete curriculum checker result")
     return {"programs": 17, "questions": 74}
 
@@ -322,18 +342,22 @@ def verify_upload(expected_head, run_id, attempt, *, emit=True):
         elif name not in {*TESTS, "test-course", "core-tests", "tauri-tests", "test-appearance",
                           "test-help", "test-release-contract", "native-smoke"}:
             require("result" not in item, "Unexpected report step result")
-        count = (result or {}).get("passed", 0)
+        count = result.get("passed", 0) if isinstance(result, dict) else 0
         if name in TESTS:
             require(type(count) is int and count == TESTS[name] and set(result) == {"passed", "ignored"}
-                    and result["ignored"] == 0, "Required test count mismatch")
+                    and type(result["ignored"]) is int and result["ignored"] == 0, "Required test count mismatch")
         elif name == "test-course":
-            require(item["result"] == {"programs": 17, "questions": 74}, "Curriculum report incomplete")
-        elif name in {"core-tests", "tauri-tests", "test-appearance", "test-help", "test-release-contract"}:
+            require(isinstance(result, dict) and result == {"programs": 17, "questions": 74}
+                    and all(type(value) is int for value in result.values()), "Curriculum report incomplete")
+        elif name == "test-appearance":
+            require(isinstance(result, dict) and result == APPEARANCE_RESULT
+                    and all(type(value) is int for value in result.values()), "Appearance test report incomplete")
+        elif name in {"core-tests", "tauri-tests", "test-help", "test-release-contract"}:
             require(type(count) is int and count > 0, "Zero required tests in report")
             if name in {"core-tests", "tauri-tests"}:
                 require(set(result) == {"passed", "ignored"}, "Unexpected Rust test result fields")
                 expected_ignored = 5 if name == "tauri-tests" else (9 if target == "windows-x64" else 8)
-                require(item["result"].get("ignored") == expected_ignored, "Unreconciled ignored tests in report")
+                require(type(result.get("ignored")) is int and result["ignored"] == expected_ignored, "Unreconciled ignored tests in report")
             else:
                 require(set(result) == {"passed"}, "Unexpected test result fields")
     candidate = candidate_relative(version, target, head, run_id, attempt)
@@ -415,7 +439,7 @@ def accept(expected_head=None):
                 env["CODELEARN_TEST_GCC"] = trusted_tool("GCC", str(bin_dir / "gcc.exe"))
                 require(not (bin_dir / "gdb.exe").exists(), "GDB must be absent before read-only query")
                 return cargo_test(["cargo", "test", "--workspace", "--locked", "--test", "toolchain_setup",
-                                   "--", "--ignored", "--nocapture"], env, expected=1)
+                                   "--", "--ignored", "--nocapture"], env, expected=1, expected_ignored=0)
             report.step("msys2-read-only", msys2_preflight)
 
             def prepare_gdb():

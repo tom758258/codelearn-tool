@@ -188,7 +188,9 @@ class ReleaseTests(unittest.TestCase):
                 part["result"] = {"passed": ra.TESTS[name], "ignored": 0}
             elif name in {"core-tests", "tauri-tests"}:
                 part["result"] = {"passed": 2, "ignored": 5 if name == "tauri-tests" else (9 if target == "windows-x64" else 8)}
-            elif name in {"test-appearance", "test-help", "test-release-contract"}:
+            elif name == "test-appearance":
+                part["result"] = dict(ra.APPEARANCE_RESULT)
+            elif name in {"test-help", "test-release-contract"}:
                 part["result"] = {"passed": 2}
             elif name == "test-course":
                 part["result"] = {"programs": 17, "questions": 74}
@@ -217,6 +219,20 @@ class ReleaseTests(unittest.TestCase):
             report.write(directory)
             with self.assertRaises(ValueError):
                 ra.verify_upload(HEAD, RUN, ATTEMPT, emit=False)
+            for field, value in (("tests", 4), ("passed", 4), ("failed", 1),
+                                 ("cancelled", 1), ("skipped", 1), ("todo", 1),
+                                 ("skipped", False), ("tests", "5"), ("passed", 5.0),
+                                 ("skipped", None)):
+                with self.subTest(appearance_field=field, value=value):
+                    report.data = json.loads(json.dumps(baseline))
+                    result = next(s for s in report.data["steps"] if s["name"] == "test-appearance")["result"]
+                    if value is None:
+                        result.pop(field)
+                    else:
+                        result[field] = value
+                    report.write(directory)
+                    with self.assertRaisesRegex(ValueError, "Appearance test report incomplete"):
+                        ra.verify_upload(HEAD, RUN, ATTEMPT, emit=False)
             for field, value in (("webview", None), ("evidence", "Native wrong-platform"),
                                  ("manual_gui", "PASS")):
                 with self.subTest(smoke_field=field):
@@ -441,6 +457,57 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "cleanup"):
             gui.merge_errors(None, ["cleanup"])
 
+    def test_appearance_summary_requires_all_five_and_no_nonpassing_results(self):
+        fields = {"tests": 5, "pass": 5, "fail": 0, "cancelled": 0, "skipped": 0, "todo": 0}
+        for marker in ("ℹ", "#"):
+            good = "\n".join(f"{marker} {key} {value}" for key, value in fields.items())
+            with patch.object(ra, "command", return_value=good):
+                self.assertEqual(ra.node_tests({}), ra.APPEARANCE_RESULT)
+            bad = [
+                good.replace(f"{marker} pass 5", f"{marker} pass 4"),
+                good.replace(f"{marker} tests 5", f"{marker} tests 0"),
+                good.replace(f"{marker} tests 5", f"{marker} tests 6"),
+                good + f"\n{marker} pass 5",
+                good + f"\n{marker} fail 7",
+                good.replace(f"{marker} skipped 0", f"{marker} skipped bogus"),
+                good.replace(f"{marker} todo 0", "ℹ todo 0" if marker == "#" else "# todo 0"),
+            ]
+            for key in fields:
+                bad.append(good.replace(f"{marker} {key} {fields[key]}", ""))
+            for key in ("fail", "cancelled", "skipped", "todo"):
+                bad.append(good.replace(f"{marker} {key} 0", f"{marker} {key} 1"))
+            for output in bad:
+                with self.subTest(output=output), patch.object(ra, "command", return_value=output):
+                    with self.assertRaises(ValueError):
+                        ra.node_tests({})
+
+    def test_python_summary_rejects_skip_and_contradictory_totals(self):
+        good = "Ran 10 tests in 0.012s\n\nOK\n"
+        with patch.object(ra, "command", return_value=good):
+            self.assertEqual(ra.python_tests("fixture.py", {}), {"passed": 10})
+        for output in (good.replace("OK", "OK (skipped=1)"), good.replace("OK", "OK (expected failures=1)"),
+                       good.replace("10", "0"), good + "Ran 1 test in 0.1s\n",
+                       good + "FAILED (failures=1)\n", good + "OK\n"):
+            with self.subTest(output=output), patch.object(ra, "command", return_value=output):
+                with self.assertRaises(ValueError):
+                    ra.python_tests("fixture.py", {})
+
+    def test_course_rejects_optimized_python_and_malformed_completion(self):
+        env = dict(os.environ, PYTHONOPTIMIZE="1")
+        report = ra.Report(package.current_platform(), RUN, ATTEMPT)
+        with self.assertRaises(subprocess.CalledProcessError):
+            report.step("test-course", lambda: ra.course_check(env))
+        self.assertEqual(report.data["failure"]["step"], "test-course")
+        self.assertEqual(report.data["failure"]["status"], "FAIL")
+        self.assertFalse(report.data["ok"])
+        with patch.object(ra, "command", return_value=ra.COURSE_RESULT + "\n"):
+            self.assertEqual(ra.course_check({}), {"programs": 17, "questions": 74})
+        for output in ("prefix " + ra.COURSE_RESULT, ra.COURSE_RESULT + "\nextra",
+                       ra.COURSE_RESULT + "\n" + ra.COURSE_RESULT, ""):
+            with self.subTest(output=output), patch.object(ra, "command", return_value=output):
+                with self.assertRaises(ValueError):
+                    ra.course_check({})
+
     def test_number_of_required_tests(self):
         with patch.object(ra, "command", return_value="test result: ok. 0 passed; 0 failed; 0 ignored;"):
             with self.assertRaises(ValueError):
@@ -448,6 +515,13 @@ class ReleaseTests(unittest.TestCase):
         with patch.object(ra, "command", return_value="test result: ok. 3 passed; 0 failed; 1 ignored;"):
             with self.assertRaises(ValueError):
                 ra.cargo_test(["cargo", "test"], {}, expected=3, expected_ignored=0)
+        good = "test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s"
+        for output in (good + "\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;",
+                       good + "\ntest result: malformed", good.replace("0 failed", "1 failed")):
+            with self.subTest(output=output), patch.object(ra, "command", return_value=output):
+                with self.assertRaises(ValueError):
+                    ra.cargo_test(["cargo", "test"], {}, expected=3, expected_ignored=0)
+
 
 
 if __name__ == "__main__":
