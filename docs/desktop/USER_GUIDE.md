@@ -198,6 +198,23 @@ Select a file tab to edit a UTF-8 source or header in the Monaco editor. Use Ctr
 
 **Save** saves all modified tabs in the open unit. **Reload file** reloads the selected file after handling its unsaved edits. If the disk content was changed externally, Save reports the conflict; your unsaved buffer remains available. Back up your changes before using Reload and compare against the external file. A save can partially succeed across multiple tabs; check each affected file and correct the cause before retrying. Save, Discard and Cancel protect unsaved work before leaving the unit. Discard means losing the affected unsaved changes; Cancel retains them.
 
+The workbench supports these fixed shortcuts. The second line of each corresponding button shows the shortcut; it follows the same availability as clicking the button.
+
+| Operation | Shortcut |
+| --- | --- |
+| Save modified files | Ctrl + S |
+| Build | Ctrl + Shift + B |
+| Run | Ctrl + F5 |
+| Start Debug / Continue when paused | F5 |
+| Step into | F11 |
+| Step over | F10 |
+| Step out | Shift + F11 |
+| Pause while debugging | F6 |
+| Stop Run / Debug | Shift + F5 |
+| Toggle breakpoint on the cursor line | F9 |
+
+Shortcuts work in the focused application workbench, including while editing code. F9 requires text focus in the current editor, not the Find field or another input. Commands unavailable in the current state, repeated keydown events, IME composition and open confirmation dialogs do not trigger operations. The separate Help window does not operate the workbench. Regular editing shortcuts such as Ctrl+C, Ctrl+V, Ctrl+Z and Ctrl+F remain available.
+
 During Run the editor is read-only. Editing during Debug requests Stop and retains the edit while cleanup completes. Do not assume stopping reverses the program's effects.
 
 ## 10. Compile Sources and Build
@@ -222,11 +239,11 @@ Only one Run/Debug session is allowed. Run limits execution to 30 seconds and co
 
 ## 12. Debugging and Inspecting Variables
 
-Select a valid GCC and GDB. Open chapter **16｜系統化除錯**. With the original file Run prints `Observed total: 15`. Click beside a line number in `total_values` to set a breakpoint (for example, at the accumulation), then select **Debug**. The debugger first pauses at `main`. **Continue** reaches the breakpoint. **Step into** enters a called function, **Step over** advances without stepping into a call, **Step out** returns to the caller, and **Pause** requests a stop while running. Click the glyph margin to remove/change breakpoints while paused.
+Select a valid GCC and GDB. Open chapter **16｜系統化除錯**. With the original file Run prints `Observed total: 15`. Click beside a line number in `total_values` or place the cursor on that line and press F9 to set a breakpoint (for example, at the accumulation), then select **Debug** or press F5. The debugger first pauses at `main`. **Continue** (F5 while paused) reaches the breakpoint. **Step into** enters a called function, **Step over** advances without stepping into a call, **Step out** returns to the caller, and **Pause** requests a stop while running. Click the glyph margin or press F9 on the cursor line to remove/change breakpoints while paused. F5 starts a new debug session after the previous one ends; while running or handling a debug command, it does not start another one.
 
 At `total += values[i] + 1;`, observe `i` and `total` in **Variables**. Step past the statement at the matching observation point on each iteration. The values 2, 4, 6 cause totals 3, 8, 15. **Call stack** lists available frames; choose one to see its variables, arguments and source when available. A value may be unavailable outside its scope; this does not mean zero.
 
-Stop and wait for cleanup. Remove the extra `+ 1` from your working copy (not the original course). Save and Run; the corrected sums are 2, 6, 12 and final output `Observed total: 12`, exit code 0. Use **Program output** and **Debugger messages** to distinguish program data and debugger diagnostics. If GDB cannot start, inspect its selected path and technical details; do not keep retrying an invalid debugger. Editing during Debug stops the session and retains the edit.
+Stop (Shift + F5) and wait for cleanup. Remove the extra `+ 1` from your working copy (not the original course). Save and Run; the corrected sums are 2, 6, 12 and final output `Observed total: 12`, exit code 0. Use **Program output** and **Debugger messages** to distinguish program data and debugger diagnostics. If GDB cannot start, inspect its selected path and technical details; do not keep retrying an invalid debugger. Editing during Debug stops the session and retains the edit.
 
 ## 13. Workspace and Temporary Files
 

@@ -99,7 +99,7 @@ export const zhTW: Record<MessageKey, string> = {
   "Include folders": "標頭檔資料夾",
   "Source files": "原始碼檔案",
   "Choose a source file to edit.": "選擇要編輯的原始碼檔案。",
-  "Click beside a line number to add or remove a breakpoint. Editing during debugging stops the program and keeps your changes.": "點擊行號旁新增或移除中斷點。除錯期間編輯會停止程式並保留您的變更。",
+  "Click beside a line number or press F9 in the editor to add or remove a breakpoint. Editing during debugging stops the program and keeps your changes.": "在編輯器中點擊行號旁或按 F9 新增或移除中斷點。除錯期間編輯會停止程式並保留您的變更。",
   "Save": "儲存",
   "Reload file": "重新載入檔案",
   "Build": "建置",

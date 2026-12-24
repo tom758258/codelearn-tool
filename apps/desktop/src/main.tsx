@@ -60,6 +60,7 @@ function App() {
   const operating = useRef(true)
   const updates = useRef<Promise<void>>(Promise.resolve())
   const activeSession = useRef<Session | null>(null)
+  const debugActionPending = useRef<Session | null>(null)
   const closePending = useRef(false)
   const pendingCleanup = useRef<CleanupWarning[]>([])
   const dialog = useRef<HTMLDialogElement>(null)
@@ -430,27 +431,30 @@ function App() {
   }
   async function debugAction(action: DebugAction) {
     const session = activeSession.current
-    if (session?.kind !== 'debug' || session.stopRequested || closePending.current || debugBusy) return
+    if (session?.kind !== 'debug' || !session.submitted || session.settled || session.stopRequested || closePending.current || debugBusy || debugActionPending.current === session) return false
+    debugActionPending.current = session
     setDebugBusy(true); setError('')
     try {
       await invoke('debug_action', { id: session.id, action })
       const status = await invoke<DebugStatus>('get_debug_state')
       if (activeSession.current === session && status.id === session.id) setDebugView(status)
+      return true
     } catch (cause) { if (activeSession.current === session) setError(errorMessage(cause)); throw cause }
-    finally { if (activeSession.current === session) setDebugBusy(false) }
+    finally {
+      if (debugActionPending.current === session) debugActionPending.current = null
+      if (activeSession.current === session) setDebugBusy(false)
+    }
   }
   function toggleBreakpoint(file: string, line: number) {
     if (pendingRemoval.current || pendingUnitClose.current || closePending.current || closing || stopping || debugBusy || (busy && sessionKind !== 'debug')) return
-    const exists = breakpoints.some(point => point.file === file && point.line === line)
     void (async () => {
       const session = activeSession.current
       if (session?.kind === 'debug') {
         if (debugView?.state !== 'Paused') { setError('Pause the program before changing breakpoints.'); return }
         const point = debugView.breakpoints.find(point => point.file === file && point.line === line)
-        await debugAction(point ? { kind: 'remove_breakpoint', id: point.id } : { kind: 'add_breakpoint', file, line })
-        if (activeSession.current !== session) return
+        if (!await debugAction(point ? { kind: 'remove_breakpoint', id: point.id } : { kind: 'add_breakpoint', file, line }) || activeSession.current !== session) return
       }
-      setBreakpoints(points => exists ? points.filter(point => point.file !== file || point.line !== line) : [...points, { file, line }])
+      setBreakpoints(points => points.some(point => point.file === file && point.line === line) ? points.filter(point => point.file !== file || point.line !== line) : [...points, { file, line }])
     })().catch(() => {})
   }
   function openHelp() {
@@ -585,7 +589,7 @@ function App() {
         if (choice === 'save') await saveAll()
       }
       await loadDocument(activeFile, true)
-    })} onBuild={() => void perform(async () => { await saveAll(); setRunOutput(null); setDebugView(null); setCompilation(await invoke<CompileState>('compile_sources')) }, 'Saving and building…')} onRun={() => startSession('run')} onDebug={() => startSession('debug')} onStop={() => void stopSession()} onReset={resetExercise} onDebugAction={action => void debugAction(action).catch(() => {})} onCloseProject={() => closeUnit('project')} closeDisabled={closeUnitDisabled} />
+    })} onBuild={() => void perform(async () => { await saveAll(); setRunOutput(null); setDebugView(null); setCompilation(await invoke<CompileState>('compile_sources')) }, 'Saving and building…')} onRun={() => startSession('run')} onDebug={() => startSession('debug')} onStop={() => void stopSession()} onReset={resetExercise} onDebugAction={action => void debugAction(action).catch(() => {})} onCloseProject={() => closeUnit('project')} closeDisabled={closeUnitDisabled} shortcutsBlocked={!!question || closing} />
   }
 
   return <main>

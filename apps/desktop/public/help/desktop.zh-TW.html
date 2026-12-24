@@ -258,6 +258,58 @@ int main(void) {
 <h2 id="09-程式編輯與檔案儲存">09. 程式編輯與檔案儲存</h2>
 <p>在 Monaco 編輯器中選擇分頁，編輯 UTF-8 來源檔或標頭檔。用 Ctrl+F 搜尋文字。選取目前編輯檔不會變更編譯來源。每個分頁保留自身未儲存的內容。</p>
 <p><strong>儲存</strong>會儲存開啟項目內所有已修改的檔案。<strong>重新載入檔案</strong>會先處理該檔案的未儲存修改，再重讀所選檔案。若磁碟內容遭外部變更，儲存會回報衝突；自己的未儲存內容仍在。重讀之前先備份自己的修改，與外部內容比較。多分頁儲存可能部分成功；檢查受影響檔案，處理原因再重試。離開項目前，有未儲存的內容會詢問儲存／放棄／取消；放棄會丟失該次未儲存修改，取消會保留。</p>
+<p>工作區支援以下固定快捷鍵。對應按鈕的第二行會顯示快捷鍵，其可操作條件與滑鼠點擊相同。</p>
+<table>
+<thead>
+<tr>
+<th>操作</th>
+<th>快捷鍵</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>儲存已修改的檔案</td>
+<td>Ctrl + S</td>
+</tr>
+<tr>
+<td>建置</td>
+<td>Ctrl + Shift + B</td>
+</tr>
+<tr>
+<td>執行</td>
+<td>Ctrl + F5</td>
+</tr>
+<tr>
+<td>開始除錯／暫停時繼續</td>
+<td>F5</td>
+</tr>
+<tr>
+<td>逐步進入</td>
+<td>F11</td>
+</tr>
+<tr>
+<td>逐步略過</td>
+<td>F10</td>
+</tr>
+<tr>
+<td>逐步跳出</td>
+<td>Shift + F11</td>
+</tr>
+<tr>
+<td>除錯執行中暫停</td>
+<td>F6</td>
+</tr>
+<tr>
+<td>停止執行／除錯</td>
+<td>Shift + F5</td>
+</tr>
+<tr>
+<td>新增／移除游標行中斷點</td>
+<td>F9</td>
+</tr>
+</tbody>
+</table>
+<p>快捷鍵在取得焦點的應用程式工作區有效，編輯程式碼時也可以使用。F9 必須在目前編輯器的程式碼文字區取得焦點，而非搜尋欄或其他輸入欄位。當前狀態不可用的操作、長按產生的重複事件、輸入法組字以及開啟中的確認對話框，都不會觸發操作。獨立的使用說明視窗不會操作工作區。Ctrl+C、Ctrl+V、Ctrl+Z、Ctrl+F 等原有文字編輯快捷鍵仍可使用。</p>
 <p>執行期間編輯器唯讀。除錯時修改會要求停止，並在等待清理期間保留修改。停止不會撤銷程式已造成的影響。</p>
 <h2 id="10-編譯來源與建置">10. 編譯來源與建置</h2>
 <p>課程練習已有預定來源。對 Calculator，在<strong>專案 → 編譯來源</strong>設定 <code>main.c</code> 為<strong>主要 C 檔案</strong>、<code>calculator.c</code> 為<strong>其他 C 檔案</strong>，專案根目錄為<strong>標頭檔資料夾</strong>。標頭檔供引用，不單獨作為編譯單位。按建置，程式會儲存修改、呼叫 GCC 並回報結果。成功後執行應輸出 <code>5</code>；若漏選實作檔，預期會出現連結錯誤。補上後再建置。</p>
@@ -270,9 +322,9 @@ int main(void) {
 <p>執行應得到 <code>Sum: 30</code>，結束代碼 0。改輸入 <code>abc</code>，預期 <code>Invalid input</code>，結束代碼 1。完成後分別顯示標準輸出、標準錯誤；非零結束代碼是程式結果，不一定是應用程式故障。</p>
 <p>一次只能有一個執行／除錯工作階段。執行上限為 30 秒、標準輸出與標準錯誤合計 25 MiB。按<strong>停止</strong>要求結束，等待最終狀態與清理。執行期間的工作檔案可能在丟棄編譯結果時消失；沒有執行用輸入檔選擇器。程式具有一般作業系統存取權限，停止及逾時不會撤回已做的寫入等影響。</p>
 <h2 id="12-除錯與變數觀察">12. 除錯與變數觀察</h2>
-<p>先選用有效的 GCC 與 GDB。開啟 <strong>16｜系統化除錯</strong>。原始練習執行顯示 <code>Observed total: 15</code>。在 <code>total_values</code> 的累加行等位置，點擊行號旁的邊欄加入中斷點，按除錯。首先暫停在 <code>main</code>；按<strong>繼續</strong>到中斷點。<strong>逐步進入</strong>進入被呼叫函式，<strong>逐步略過</strong>不進入呼叫而向下執行，<strong>逐步跳出</strong>回到呼叫方，<strong>暫停</strong>要求執行中的程式暫停。暫停時可點擊邊欄增刪中斷點。</p>
+<p>先選用有效的 GCC 與 GDB。開啟 <strong>16｜系統化除錯</strong>。原始練習執行顯示 <code>Observed total: 15</code>。在 <code>total_values</code> 的累加行等位置，點擊行號旁的邊欄或將游標移至該行按 F9 加入中斷點，再按<strong>除錯</strong>或 F5。首先暫停在 <code>main</code>；按<strong>繼續</strong>（暫停時按 F5）到中斷點。<strong>逐步進入</strong>進入被呼叫函式，<strong>逐步略過</strong>不進入呼叫而向下執行，<strong>逐步跳出</strong>回到呼叫方，<strong>暫停</strong>要求執行中的程式暫停。暫停時可點擊邊欄或在游標行按 F9 增刪中斷點。前次除錯結束後 F5 可開始新的除錯；執行中或處理除錯指令時，不會再啟動另一個工作階段。</p>
 <p>在 <code>total += values[i] + 1;</code> 觀察<strong>變數</strong>中的 <code>i</code>、<code>total</code>。每輪在相同觀察點逐步走過該敘述。值 2、4、6 得到累計 3、8、15。<strong>呼叫堆疊（Call stack）</strong>列出可用堆疊層，選擇一層查看可取得的變數、參數及來源。超出作用域的值可能無法取得，不代表數值是 0。</p>
-<p>按停止，等待清理。將工作副本（不是原教材）的多餘 <code>+ 1</code> 移除，儲存及執行。修正後累計為 2、6、12，最終 <code>Observed total: 12</code>，結束代碼 0。分別透過<strong>程式輸出</strong>及<strong>除錯器訊息</strong>查看程式資料與除錯診斷。GDB 無法啟動時，檢查路徑及技術詳細資料，不要一再重試無效工具。除錯中修改會停止工作階段並保留修改。</p>
+<p>按停止（Shift + F5），等待清理。將工作副本（不是原教材）的多餘 <code>+ 1</code> 移除，儲存及執行。修正後累計為 2、6、12，最終 <code>Observed total: 12</code>，結束代碼 0。分別透過<strong>程式輸出</strong>及<strong>除錯器訊息</strong>查看程式資料與除錯診斷。GDB 無法啟動時，檢查路徑及技術詳細資料，不要一再重試無效工具。除錯中修改會停止工作階段並保留修改。</p>
 <h2 id="13-工作區與暫存目錄">13. 工作區與暫存目錄</h2>
 <p>在<strong>設定 → 工作區與暫存檔案</strong>查看解析後路徑。預設學習資料夾 <code>LearningWorkspace</code> 位於平台應用程式資料目錄（Windows 通常為 Roaming AppData、Linux 通常為 XDG data home，再加應用程式識別碼）；<code>CodeLearnTemp</code> 在應用程式快取目錄（Windows Local AppData、Linux XDG cache home）之下。系統可能重新指定位置，應以實際顯示為準。工作區包含清單、匯入原始副本及學生／專案副本；暫存保存編譯結果和執行暫存資料。設定另存在應用程式設定目錄。</p>
 <p>按<strong>瀏覽</strong>或輸入絕對工作區／暫存資料夾。<strong>使用預設值</strong>只是先選擇，必須按<strong>套用資料夾</strong>才會變更。兩個根目錄不能重疊或連到同一實際位置；套用前先儲存、放棄或取消未儲存修改。切換不複製、搬移或清除舊資料，切回即可存取。工具及外觀獨立。路徑無效時要修正，不會自動退回其他位置。</p>

@@ -124,6 +124,8 @@ fieldset { padding: 0; margin: 0; border: 0; min-width: 0; }
 .path-setting { margin-bottom: 16px; }
 label { display: block; font-size: 14px; font-weight: 600; margin-bottom: 6px; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.shortcut-button { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
+.shortcut-button small { font-size: 11px; line-height: 1.3; }
 .resolved, .hint { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .hint { margin-top: 12px; }
 .section-title:has(+ .files) { margin-top: 24px; }

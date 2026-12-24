@@ -98,7 +98,7 @@ export const en = {
   "Include folders": "Include folders",
   "Source files": "Source files",
   "Choose a source file to edit.": "Choose a source file to edit.",
-  "Click beside a line number to add or remove a breakpoint. Editing during debugging stops the program and keeps your changes.": "Click beside a line number to add or remove a breakpoint. Editing during debugging stops the program and keeps your changes.",
+  "Click beside a line number or press F9 in the editor to add or remove a breakpoint. Editing during debugging stops the program and keeps your changes.": "Click beside a line number or press F9 in the editor to add or remove a breakpoint. Editing during debugging stops the program and keeps your changes.",
   "Save": "Save",
   "Reload file": "Reload file",
   "Build": "Build",

@@ -1,5 +1,5 @@
 import { useI18n } from './i18n/I18nProvider'
-import { useEffect, useRef } from 'react'
+import { useEffect, useImperativeHandle, useRef, type Ref } from 'react'
 import * as monaco from 'monaco-editor/editor/editor.api.js'
 import 'monaco-editor/features/codeEditor/register.js'
 import 'monaco-editor/features/tokenization/register.js'
@@ -12,7 +12,10 @@ import EditorWorker from 'monaco-editor/editor/editor.worker.js?worker'
 
 (self as typeof self & { MonacoEnvironment: monaco.Environment }).MonacoEnvironment = { getWorker: () => new EditorWorker() }
 
+export type EditorHandle = { toggleAtCursor: () => void }
+
 type Props = {
+  ref?: Ref<EditorHandle>
   initialValue: string
   filename: string
   readOnly: boolean
@@ -22,7 +25,7 @@ type Props = {
   onBreakpoint: (line: number) => void
 }
 
-export default function Editor({ initialValue, filename, readOnly, onChange, breakpoints, currentLine, onBreakpoint }: Props) {
+export default function Editor({ ref, initialValue, filename, readOnly, onChange, breakpoints, currentLine, onBreakpoint }: Props) {
   const { t, effective, locale } = useI18n()
   const container = useRef<HTMLDivElement>(null)
   const instance = useRef<monaco.editor.IStandaloneCodeEditor | null>(null)
@@ -30,6 +33,16 @@ export default function Editor({ initialValue, filename, readOnly, onChange, bre
   changed.current = onChange
   const toggle = useRef(onBreakpoint)
   toggle.current = onBreakpoint
+  useImperativeHandle(ref, () => ({
+    toggleAtCursor() {
+      const editor = instance.current
+      // Widget focus (e.g. Find) is not text focus. The caller holds a
+      // reference only to the active tab, never to a hidden editor.
+      if (!editor?.hasTextFocus()) return
+      const position = editor.getPosition()
+      if (position) toggle.current(position.lineNumber)
+    },
+  }), [])
   const decorations = useRef<monaco.editor.IEditorDecorationsCollection | null>(null)
 
   useEffect(() => {
