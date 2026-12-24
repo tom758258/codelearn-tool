@@ -65,7 +65,7 @@
 <h2 id="02-getting-started">02. Getting Started</h2>
 <h3 id="run-the-first-exercise">Run the first exercise</h3>
 <ol>
-<li>Launch CodeLearn and select <strong>Courses</strong>. Choose <strong>C 語言完整入門：從第一個程式到多檔實作</strong>, version 1.1, then <strong>01｜第一個 C 程式</strong>. Read the concepts and the guided example.</li>
+<li>Launch CodeLearn and select <strong>Courses</strong>. Choose <strong>C 語言完整入門：從第一個程式到多檔實作</strong>, version 1.0, then <strong>01｜第一個 C 程式</strong>. Read the concepts and the guided example.</li>
 <li>Choose <strong>Open exercise</strong>. The editable <code>main.c</code> belongs to your working copy; the lesson text is read-only. Without GCC you can still read, edit and save.</li>
 <li>In <strong>Settings → Compiler and debugger</strong>, select <strong>Find installed tools</strong>. Review candidates and click <strong>Use GCC</strong> on a valid GCC, or follow the setup instructions in chapter 04.</li>
 <li>Return to the exercise and select <strong>Build</strong>. Check <strong>Build succeeded</strong> and review any compiler warnings. Select <strong>Run</strong>. <strong>Program output</strong> should show <code>Hello, C!</code> and exit code 0.</li>
@@ -75,7 +75,7 @@
 <p>If Build fails, read <strong>Build output</strong> and its technical details before retrying. A failed build or save does not execute a previous binary.</p>
 <h2 id="03-interface-and-basic-concepts">03. Interface and Basic Concepts</h2>
 <h3 id="orient-yourself">Orient yourself</h3>
-<p>The header identifies the application and contains <strong>Help</strong>. The navigation switches between <strong>Courses</strong>, <strong>Projects</strong>, and <strong>Settings</strong>. Courses show chapter navigation and a Notebook with reading and exercise blocks. Projects show imported working copies. Settings controls appearance, folder locations, and tool selection. The status line shows current work; error notices can include <strong>Technical details</strong>. An open exercise or project shows file tabs, compile sources, editing controls, and results.</p>
+<p>The header shows the application name and version, with <strong>User Guide</strong> under <strong>Help</strong>. The navigation switches between <strong>Courses</strong>, <strong>Projects</strong>, and <strong>Settings</strong>. Courses show chapter navigation and a Notebook with reading and exercise blocks. Projects show imported working copies. Settings controls appearance, folder locations, and tool selection. The status line shows current work; error notices can include <strong>Technical details</strong>. An open exercise or project shows file tabs, compile sources, editing controls, and results.</p>
 <table>
 <thead>
 <tr>
@@ -136,7 +136,7 @@ gdb --version
 <p>Review pacman's proposed transactions; manual installation can change existing dependencies. Return to CodeLearn, check MSYS2 again and inspect validated candidates above. Click <strong>Use GCC</strong>/<strong>Use GDB</strong> as appropriate. The default executable paths are <code>C:\msys64\ucrt64\bin\gcc.exe</code> and <code>C:\msys64\ucrt64\bin\gdb.exe</code>; adapt for your root. CodeLearn never installs, updates, repairs, elevates privileges or changes the system PATH.</p>
 <h2 id="06-courses-and-lessons">06. Courses and Lessons</h2>
 <h3 id="built-in-c-foundations">Built-in C foundations</h3>
-<p>Choose the built-in Traditional Chinese course (English interface does not translate its text). Version 1.1 has 17 chapters, 51 reading blocks, 17 independent program blocks, 68 core practice questions, 6 optional challenges and 74 detailed solutions. Each chapter has concepts, a guided exercise, practice and review/solutions. The program block is not one editor per question. Read the text, code and any local illustrations; open the exercise only when ready to edit. Try practice questions independently before consulting the explanation.</p>
+<p>Choose the built-in Traditional Chinese course (English interface does not translate its text). Version 1.0 has 17 chapters, 51 reading blocks, 17 independent program blocks, 68 core practice questions, 6 optional challenges and 74 detailed solutions. Each chapter has concepts, a guided exercise, practice and review/solutions. The program block is not one editor per question. Read the text, code and any local illustrations; open the exercise only when ready to edit. Try practice questions independently before consulting the explanation. During development, the bundled course stays at version 1.0. To read the latest bundled materials, choose a new empty workspace; an existing copy with the same ID and version is retained, not refreshed or migrated.</p>
 <table>
 <thead>
 <tr>
@@ -309,8 +309,8 @@ int main(void) {
 <p>Choose <strong>Close course</strong> or <strong>Close project</strong> to return to its welcome page without deleting anything or closing the app. If the reply is lost and the close cannot be confirmed, <strong>Retry closing</strong> repeats only the authorized close, not unrelated saves/navigation or removal. Main window X follows the existing Stop/wait/cleanup flow. With unresolved cleanup, <strong>Keep open</strong> or <strong>Close anyway</strong>; then <strong>Save</strong>, <strong>Discard</strong>, or <strong>Cancel</strong> for unsaved work. If removal remains unknown, an additional confirmation is required. Cancel keeps your work and Help open; a stopped program does not restart. Review saved content on reopening; do not force quit unless you understand the risk, as an OS termination bypasses these protections.</p>
 <h2 id="15-language-appearance-and-help">15. Language, Appearance, and Help</h2>
 <p>In <strong>Settings → Appearance</strong>, select English or Traditional Chinese and System, Light or Dark. The default language is Traditional Chinese for a detected Traditional Chinese system locale, otherwise English. Theme initially follows the system. Both choices are saved independently; if storage fails, expect a session-only warning. Main UI changes immediately, but Monaco built-in menus/search use the startup language; restart to update them. The course, source and raw tool/program output are not translated.</p>
-<p>Select <strong>Help</strong> at the top right. This opens the local handbook in a separate resizable window without changing the selected page, saved or unsaved editing state, or active operation. Use Contents to jump to a heading; its active section highlights as you read. Copy a code block with its Copy button. If copying fails, the button reports failure; select the text manually. Closing Help does not stop a program or debugger. Reopening while it is already displayed focuses that window and retains reading position if language/theme are unchanged.</p>
-<p>Changing appearance in the main app does not reload the open Help. Click Help again to apply the new language or theme preference. There is no separate preference or language switch in Help. System theme follows the system; closing and reopening does not promise to restore scroll position.</p>
+<p>Select <strong>User Guide</strong> under <strong>Help</strong> at the top right. This opens the local handbook in a separate resizable window without changing the selected page, saved or unsaved editing state, or active operation. Use Contents to jump to a heading; its active section highlights as you read. Copy a code block with its Copy button. If copying fails, the button reports failure; select the text manually. Closing Help does not stop a program or debugger. Reopening while it is already displayed focuses that window and retains reading position if language/theme are unchanged.</p>
+<p>Changing appearance in the main app does not reload the open Help. Click <strong>User Guide</strong> again to apply the new language or theme preference. There is no separate preference or language switch in Help. System theme follows the system; closing and reopening does not promise to restore scroll position.</p>
 <h2 id="16-frequently-asked-questions-and-troubleshooting">16. Frequently Asked Questions and Troubleshooting</h2>
 <table>
 <thead>
@@ -370,7 +370,7 @@ int main(void) {
 </tr>
 <tr>
 <td>Language or theme unchanged</td>
-<td>Check Appearance and storage warning; restart for Monaco menus, press Help again to update its preference.</td>
+<td>Check Appearance and storage warning; restart for Monaco menus, press <strong>User Guide</strong> again to update its preference.</td>
 </tr>
 <tr>
 <td>Help does not open / Copy fails</td>

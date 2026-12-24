@@ -1,6 +1,7 @@
 import type { MessageKey } from './en'
 export const zhTW: Record<MessageKey, string> = {
-  "Help": "使用說明",
+  "Help": "說明",
+  "User Guide": "使用說明",
   "Cannot open Help.": "無法開啟使用說明。",
   "Removal failed and not all workspace data could be restored. Inspect the retained locations.": "移除失敗，部分工作區資料無法還原。請檢查殘留位置。",
   "Item is no longer registered. The removal reply was lost; check the workspace for retained data.": "項目已不在清單中。移除回覆遺失，請檢查工作區是否有殘留資料。",
@@ -178,7 +179,6 @@ export const zhTW: Record<MessageKey, string> = {
   "Exercise restored.": "練習已還原。",
   "Save changes before reloading this file?": "重新載入此檔案前要儲存變更嗎？",
   "Saving and building…": "正在儲存並建置…",
-  "Read, write, and explore C.": "閱讀、撰寫並探索 C 語言。",
   "Main navigation": "主要導覽",
   "Courses": "課程",
   "Projects": "專案",

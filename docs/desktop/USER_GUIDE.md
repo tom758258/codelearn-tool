@@ -31,7 +31,7 @@ The compiler and debugger are separate installations. There is no automatic inst
 
 ### Run the first exercise
 
-1. Launch CodeLearn and select **Courses**. Choose **C 語言完整入門：從第一個程式到多檔實作**, version 1.1, then **01｜第一個 C 程式**. Read the concepts and the guided example.
+1. Launch CodeLearn and select **Courses**. Choose **C 語言完整入門：從第一個程式到多檔實作**, version 1.0, then **01｜第一個 C 程式**. Read the concepts and the guided example.
 2. Choose **Open exercise**. The editable `main.c` belongs to your working copy; the lesson text is read-only. Without GCC you can still read, edit and save.
 3. In **Settings → Compiler and debugger**, select **Find installed tools**. Review candidates and click **Use GCC** on a valid GCC, or follow the setup instructions in chapter 04.
 4. Return to the exercise and select **Build**. Check **Build succeeded** and review any compiler warnings. Select **Run**. **Program output** should show `Hello, C!` and exit code 0.
@@ -44,7 +44,7 @@ If Build fails, read **Build output** and its technical details before retrying.
 
 ### Orient yourself
 
-The header identifies the application and contains **Help**. The navigation switches between **Courses**, **Projects**, and **Settings**. Courses show chapter navigation and a Notebook with reading and exercise blocks. Projects show imported working copies. Settings controls appearance, folder locations, and tool selection. The status line shows current work; error notices can include **Technical details**. An open exercise or project shows file tabs, compile sources, editing controls, and results.
+The header shows the application name and version, with **User Guide** under **Help**. The navigation switches between **Courses**, **Projects**, and **Settings**. Courses show chapter navigation and a Notebook with reading and exercise blocks. Projects show imported working copies. Settings controls appearance, folder locations, and tool selection. The status line shows current work; error notices can include **Technical details**. An open exercise or project shows file tabs, compile sources, editing controls, and results.
 
 | Concept | Meaning |
 | --- | --- |
@@ -105,7 +105,7 @@ Review pacman's proposed transactions; manual installation can change existing d
 
 ### Built-in C foundations
 
-Choose the built-in Traditional Chinese course (English interface does not translate its text). Version 1.1 has 17 chapters, 51 reading blocks, 17 independent program blocks, 68 core practice questions, 6 optional challenges and 74 detailed solutions. Each chapter has concepts, a guided exercise, practice and review/solutions. The program block is not one editor per question. Read the text, code and any local illustrations; open the exercise only when ready to edit. Try practice questions independently before consulting the explanation.
+Choose the built-in Traditional Chinese course (English interface does not translate its text). Version 1.0 has 17 chapters, 51 reading blocks, 17 independent program blocks, 68 core practice questions, 6 optional challenges and 74 detailed solutions. Each chapter has concepts, a guided exercise, practice and review/solutions. The program block is not one editor per question. Read the text, code and any local illustrations; open the exercise only when ready to edit. Try practice questions independently before consulting the explanation. During development, the bundled course stays at version 1.0. To read the latest bundled materials, choose a new empty workspace; an existing copy with the same ID and version is retained, not refreshed or migrated.
 
 | Chapter in the course | Learning objective |
 | --- | --- |
@@ -255,9 +255,9 @@ Choose **Close course** or **Close project** to return to its welcome page witho
 
 In **Settings → Appearance**, select English or Traditional Chinese and System, Light or Dark. The default language is Traditional Chinese for a detected Traditional Chinese system locale, otherwise English. Theme initially follows the system. Both choices are saved independently; if storage fails, expect a session-only warning. Main UI changes immediately, but Monaco built-in menus/search use the startup language; restart to update them. The course, source and raw tool/program output are not translated.
 
-Select **Help** at the top right. This opens the local handbook in a separate resizable window without changing the selected page, saved or unsaved editing state, or active operation. Use Contents to jump to a heading; its active section highlights as you read. Copy a code block with its Copy button. If copying fails, the button reports failure; select the text manually. Closing Help does not stop a program or debugger. Reopening while it is already displayed focuses that window and retains reading position if language/theme are unchanged.
+Select **User Guide** under **Help** at the top right. This opens the local handbook in a separate resizable window without changing the selected page, saved or unsaved editing state, or active operation. Use Contents to jump to a heading; its active section highlights as you read. Copy a code block with its Copy button. If copying fails, the button reports failure; select the text manually. Closing Help does not stop a program or debugger. Reopening while it is already displayed focuses that window and retains reading position if language/theme are unchanged.
 
-Changing appearance in the main app does not reload the open Help. Click Help again to apply the new language or theme preference. There is no separate preference or language switch in Help. System theme follows the system; closing and reopening does not promise to restore scroll position.
+Changing appearance in the main app does not reload the open Help. Click **User Guide** again to apply the new language or theme preference. There is no separate preference or language switch in Help. System theme follows the system; closing and reopening does not promise to restore scroll position.
 
 ## 16. Frequently Asked Questions and Troubleshooting
 
@@ -275,7 +275,7 @@ Changing appearance in the main app does not reload the open Help. Click Help ag
 | Workspace unavailable | Inspect resolved roots, permissions and overlap; set valid absolute paths and apply. Switching folders does not move data. |
 | Remove/close outcome unknown | Review retained path/errors; retry checking workspace or retry closing as appropriate. Do not repeat deletion blindly. |
 | Cannot exit / cleanup warning | Wait for completion; use Keep open if unsure. Save edits and inspect cleanup errors before confirming. |
-| Language or theme unchanged | Check Appearance and storage warning; restart for Monaco menus, press Help again to update its preference. |
+| Language or theme unchanged | Check Appearance and storage warning; restart for Monaco menus, press **User Guide** again to update its preference. |
 | Help does not open / Copy fails | Read localized technical details and retry when main app is not closing. Use manual text selection if clipboard access is denied. |
 
 ## 17. Limitations, Safety, and Privacy
