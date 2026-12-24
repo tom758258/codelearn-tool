@@ -90,8 +90,13 @@ class WindowsCommandJob:
         limits = ExtendedLimit()
         limits.basic.flags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
         if not k.SetInformationJobObject(self.handle, 9, ctypes.byref(limits), ctypes.sizeof(limits)):
-            self.close()
-            raise RuntimeError("Unable to enable command Job kill-on-close")
+            reason = "Unable to enable command Job kill-on-close"
+            try:
+                self.close()
+            except BaseException as error:
+                from release_package import safe_error
+                raise RuntimeError(f"{reason}; command Job close also failed: {safe_error(error)}") from error
+            raise RuntimeError(reason)
 
     def assign_and_resume(self, pid):
         k = self.k
@@ -326,8 +331,30 @@ def _linux_supervisor(args, timeout, control_fd):
             except BaseException as error:
                 report = {"kind": "error", "reason": report.get("reason", "Command ended") +
                           "; process-tree cleanup also failed: " + safe_error(error)}
+                report["cleanup_ok"] = False
+        report.setdefault("cleanup_ok", True)
         with os.fdopen(control_fd, "w", encoding="utf-8") as stream:
             json.dump(report, stream)
+
+
+def _validate_supervisor_status(result):
+    """Validate private status for normal and interrupted command paths."""
+    require(isinstance(result, dict) and type(result.get("cleanup_ok")) is bool,
+            "Missing Linux supervisor cleanup evidence")
+    kind = result.get("kind")
+    require(kind in ("success", "nonzero", "timeout", "residual", "error"),
+            "Invalid Linux supervisor status")
+    fields = {"kind", "cleanup_ok"} if kind == "success" else {"kind", "cleanup_ok", "reason"}
+    if kind == "nonzero":
+        fields.add("code")
+        require(type(result.get("code")) is int and result["code"] != 0,
+                "Invalid Linux supervisor exit code")
+    require(set(result) == fields, "Incomplete Linux supervisor status")
+    if kind != "success":
+        require(isinstance(result["reason"], str) and bool(result["reason"].strip()),
+                "Missing Linux supervisor failure reason")
+    require(result["cleanup_ok"] or kind == "error", "Inconsistent Linux supervisor cleanup result")
+    return result
 
 
 def run_linux_command(args, cwd, env, *, capture, timeout):
@@ -362,22 +389,25 @@ def run_linux_command(args, cwd, env, *, capture, timeout):
                 require(supervisor.returncode == 0, "Linux command supervisor exited without cleanup evidence")
                 with os.fdopen(read_fd, "r", encoding="utf-8") as stream:
                     read_fd = None
-                    interrupted = json.load(stream)
-                require("cleanup also failed" not in interrupted.get("reason", ""),
-                        "Owned descendant cleanup unsuccessful")
+                    interrupted = _validate_supervisor_status(json.load(stream))
+                require(interrupted["cleanup_ok"], "Owned descendant cleanup unsuccessful")
             except BaseException:
                 # The supervisor attempted a bounded owned-tree cleanup.
                 # Never signal arbitrary system-wide descendants by name.
-                if supervisor.poll() is None:
-                    supervisor.kill()
-                    supervisor.wait(timeout=5)
-                raise RuntimeError(f"{safe_error(error)}; process-tree cleanup also failed") from error
+                fallback = ""
+                try:
+                    if supervisor.poll() is None:
+                        supervisor.kill()
+                        supervisor.wait(timeout=5)
+                except BaseException as secondary:
+                    fallback = f"; supervisor force cleanup also failed: {safe_error(secondary)}"
+                raise RuntimeError(f"{safe_error(error)}; process-tree cleanup also failed{fallback}") from error
             raise
         require(supervisor.returncode == 0, "Linux command supervisor exited without cleanup evidence")
         with os.fdopen(read_fd, "r", encoding="utf-8") as stream:
             read_fd = None
-            result = json.load(stream)
-        kind = result.get("kind")
+            result = _validate_supervisor_status(json.load(stream))
+        kind = result["kind"]
         if kind == "success":
             return output
         if kind == "nonzero":

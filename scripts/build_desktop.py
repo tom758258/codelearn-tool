@@ -7,7 +7,6 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-from contextlib import nullcontext
 
 sys.dont_write_bytecode = True
 
@@ -25,8 +24,25 @@ def run(args, cwd=ROOT, env=None, *, capture=False, timeout=3600):
         args = ["npm.cmd", *args[1:]]
     # Capture into an anonymous temporary file rather than a pipe. Inherited
     # writer handles must not hide leader exit or postpone the bounded Job drain.
-    with tempfile.TemporaryFile() if capture else nullcontext(None) as captured:
+    captured = tempfile.TemporaryFile() if capture else None
+    return _run_windows_capture(args, cwd, env, captured=captured, timeout=timeout)
+
+
+def _run_windows_capture(args, cwd, env, *, captured, timeout):
+    primary = None
+    try:
         return _run_windows(args, cwd, env, captured=captured, timeout=timeout)
+    except BaseException as error:
+        primary = error
+        raise
+    finally:
+        if captured is not None:
+            try:
+                captured.close()
+            except BaseException as error:
+                if primary is None:
+                    raise RuntimeError(f"Capture file close failed: {safe_error(error)}") from error
+                raise RuntimeError(f"{safe_error(primary)}; capture file close also failed: {safe_error(error)}") from primary
 
 
 def _run_windows(args, cwd, env, *, captured, timeout):
@@ -70,17 +86,28 @@ def _run_windows(args, cwd, env, *, captured, timeout):
             else:
                 cleanup_failed = True
     stdout = None
+    capture_error = None
     if captured is not None:
-        captured.seek(0)
-        stdout = captured.read().decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+        try:
+            captured.seek(0)
+            stdout = captured.read().decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+        except BaseException as error:
+            capture_error = error
     if primary is not None:
         if isinstance(primary, subprocess.CalledProcessError):
             primary.output = stdout
             if stdout:
                 print(stdout, flush=True)
-        if cleanup_failed:
-            raise RuntimeError(f"{safe_error(primary)}; process-tree cleanup also failed") from primary
+        if cleanup_failed or capture_error is not None:
+            reason = safe_error(primary)
+            if cleanup_failed:
+                reason += "; process-tree cleanup also failed"
+            if capture_error is not None:
+                reason += f"; capture read also failed: {safe_error(capture_error)}"
+            raise RuntimeError(reason) from primary
         raise primary
+    if capture_error is not None:
+        raise RuntimeError(f"Capture read failed: {safe_error(capture_error)}") from capture_error
     return stdout
 
 

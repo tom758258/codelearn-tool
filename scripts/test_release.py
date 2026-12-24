@@ -14,8 +14,9 @@ import subprocess
 import tempfile
 import unittest
 import sys
-from unittest.mock import patch
+from unittest.mock import patch, MagicMock
 from release_process import group_alive, wait_windows_drain, WINDOWS_DRAIN_SECONDS
+import release_process as processes
 
 sys.dont_write_bytecode = True
 
@@ -385,6 +386,95 @@ class ReleaseTests(unittest.TestCase):
             with patch.object(ra, "command", return_value=value + "\n"):
                 self.assertEqual(ra.version_line(["tool"]), value)
 
+
+    def test_windows_simultaneous_command_cleanup_capture_failures(self):
+        private = OSError(errno.EIO, "synthetic I/O", str(self.root / "private.txt"))
+        proc = MagicMock()
+        proc.wait.return_value = 63
+        job = MagicMock()
+        job.assigned = True
+        job.active.side_effect = RuntimeError("synthetic cleanup fault")
+        for operation in ("seek", "read"):
+            captured = MagicMock()
+            getattr(captured, operation).side_effect = private
+            captured.close.side_effect = private
+            with self.subTest(operation=operation), patch.object(build, "WindowsCommandJob", return_value=job), \
+                    patch.object(subprocess, "Popen", return_value=proc), \
+                    patch.object(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200, create=True):
+                with self.assertRaises(RuntimeError) as result:
+                    build._run_windows_capture(["fixture"], self.root, {}, captured=captured, timeout=1)
+            reason = str(result.exception)
+            for marker in ("code 63", "process-tree cleanup also failed", "capture read also failed",
+                           "capture file close also failed"):
+                self.assertIn(marker, reason)
+            self.assertNotIn(str(self.root), reason)
+            captured.close.assert_called_once()
+            job.close.assert_called()
+        for error, marker in ((None, "Capture file close failed"), (RuntimeError("original failure"), "original failure; capture file close also failed")):
+            captured = MagicMock()
+            captured.close.side_effect = private
+            with patch.object(build, "_run_windows", side_effect=error, return_value="output"):
+                with self.assertRaisesRegex(RuntimeError, marker):
+                    build._run_windows_capture(["fixture"], self.root, {}, captured=captured, timeout=1)
+        job.active.side_effect = None
+        proc.wait.return_value = 0
+        captured = MagicMock()
+        captured.read.side_effect = private
+        with patch.object(build, "WindowsCommandJob", return_value=job), \
+                patch.object(subprocess, "Popen", return_value=proc), \
+                patch.object(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200, create=True), \
+                patch.object(build, "wait_windows_drain", return_value=True):
+            with self.assertRaisesRegex(RuntimeError, "Capture read failed"):
+                build._run_windows_capture(["fixture"], self.root, {}, captured=captured, timeout=1)
+        captured.close.assert_called_once()
+
+    def test_windows_job_setup_and_close_failure_preserve_both(self):
+        kernel = MagicMock()
+        kernel.CreateJobObjectW.return_value = 123
+        kernel.SetInformationJobObject.return_value = False
+        kernel.CloseHandle.return_value = False
+        with patch.object(ctypes, "WinDLL", return_value=kernel, create=True):
+            with self.assertRaisesRegex(RuntimeError, "enable command Job kill-on-close.*Job close also failed"):
+                processes.WindowsCommandJob()
+        kernel.CloseHandle.assert_called_once_with(123)
+
+    def test_linux_interrupt_requires_valid_cleanup_evidence_and_preserves_timeout(self):
+        timeout = subprocess.TimeoutExpired(["fixture"], 1)
+        invalid = ({}, {"kind": "unknown", "cleanup_ok": True},
+                   {"kind": "success"}, {"kind": "success", "cleanup_ok": False},
+                   {"kind": "error", "cleanup_ok": True},
+                   {"kind": "nonzero", "cleanup_ok": True, "code": True, "reason": "invalid"},
+                   {"kind": "error", "cleanup_ok": False, "reason": "cleanup also failed"})
+        valid = ({"kind": "success", "cleanup_ok": True},
+                 {"kind": "error", "cleanup_ok": True, "reason": "Command interrupted"},
+                 {"kind": "nonzero", "cleanup_ok": True, "code": 23, "reason": "Command exited with code 23"})
+        for result in (*invalid, *valid, b"{bad json"):
+            fake = MagicMock()
+            fake.poll.return_value = 0
+            fake.returncode = 0
+            fake.communicate.side_effect = [timeout, ("", None)]
+            def spawn(*args, **kwargs):
+                raw = result if isinstance(result, bytes) else json.dumps(result).encode()
+                os.write(kwargs["pass_fds"][0], raw)
+                return fake
+            with self.subTest(result=result), patch.object(subprocess, "Popen", side_effect=spawn):
+                if result in valid:
+                    with self.assertRaises(subprocess.TimeoutExpired):
+                        processes.run_linux_command(["fixture"], self.root, {}, capture=True, timeout=1)
+                else:
+                    with self.assertRaisesRegex(RuntimeError, "Command timed out; process-tree cleanup also failed"):
+                        processes.run_linux_command(["fixture"], self.root, {}, capture=True, timeout=1)
+        for operation in ("kill", "wait"):
+            fake = MagicMock()
+            fake.poll.return_value = None
+            fake.communicate.side_effect = [timeout, RuntimeError("synthetic cleanup failure")]
+            getattr(fake, operation).side_effect = OSError(errno.EIO, "private", str(self.root))
+            with self.subTest(operation=operation), patch.object(subprocess, "Popen", return_value=fake):
+                with self.assertRaises(RuntimeError) as result:
+                    processes.run_linux_command(["fixture"], self.root, {}, capture=True, timeout=1)
+            self.assertIn("Command timed out; process-tree cleanup also failed", str(result.exception))
+            self.assertIn("supervisor force cleanup also failed", str(result.exception))
+            self.assertNotIn(str(self.root), str(result.exception))
 
     def test_windows_drain_deadline_and_query_failure(self):
         # Deterministic monotonic clock; Win32 native exercise remains separate.
