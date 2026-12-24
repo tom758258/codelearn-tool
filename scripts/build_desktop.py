@@ -11,30 +11,31 @@ sys.dont_write_bytecode = True
 
 from release_package import (DESKTOP, ROOT, TAURI, artifact, current_platform, identity,
                              ordinary_paths, plain_file, require, git, safe_error)
-from release_process import WindowsCommandJob, group_alive, kill_group, wait_empty
+from release_process import WindowsCommandJob, run_linux_command, wait_empty
 
 
 def run(args, cwd=ROOT, env=None, *, capture=False, timeout=3600):
+    if os.name != "nt":
+        return run_linux_command(args, cwd, env, capture=capture, timeout=timeout)
     # Windows npm is an executable command file. No shell interpretation of
     # caller-controlled project paths or flags.
-    if os.name == "nt" and args[0] == "npm":
+    if args[0] == "npm":
         args = ["npm.cmd", *args[1:]]
-    job = WindowsCommandJob() if os.name == "nt" else None
+    job = WindowsCommandJob()
     proc, stdout, primary, cleanup_failed = None, None, None, False
     try:
-        startup = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | 0x4} if job else {"start_new_session": True}
+        startup = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | 0x4}
         proc = subprocess.Popen(args, cwd=cwd, env=env, **startup,
                                 stdout=subprocess.PIPE if capture else None,
                                 stderr=subprocess.STDOUT if capture else None,
                                 text=True, encoding="utf-8", errors="replace")
-        if job:
-            job.assign_and_resume(proc.pid)
+        job.assign_and_resume(proc.pid)
         stdout, _ = proc.communicate(timeout=timeout)
         if proc.returncode:
             if capture and stdout:
                 print(stdout, flush=True)
             raise subprocess.CalledProcessError(proc.returncode, args, output=stdout)
-        active = job.active if job else lambda: group_alive(proc.pid)
+        active = job.active
         # A successful leader exit is insufficient if it abandoned its child
         # processes. Allow a brief drain; unexpected residue still fails even
         # if the forced cleanup succeeds.
@@ -44,18 +45,13 @@ def run(args, cwd=ROOT, env=None, *, capture=False, timeout=3600):
     finally:
         if proc is not None and primary is not None:
             try:
-                if job:
-                    if job.assigned:
-                        if job.active():
-                            job.terminate()
-                        require(wait_empty(job.active, 5), "Command Job cleanup timed out")
-                    else:
-                        # Assignment failed before the suspended process could run.
-                        proc.kill()
+                if job.assigned:
+                    if job.active():
+                        job.terminate()
+                    require(wait_empty(job.active, 5), "Command Job cleanup timed out")
                 else:
-                    if group_alive(proc.pid):
-                        kill_group(proc.pid)
-                    require(wait_empty(lambda: group_alive(proc.pid), 5), "Command group cleanup timed out")
+                    # Assignment failed before the suspended process could run.
+                    proc.kill()
                 proc.communicate(timeout=10)
             except BaseException:
                 cleanup_failed = True
@@ -64,8 +60,7 @@ def run(args, cwd=ROOT, env=None, *, capture=False, timeout=3600):
                     proc.wait(timeout=5)
                 except BaseException:
                     pass
-        if job:
-            job.close()  # kill-on-close also covers command-tree cleanup failures
+        job.close()  # kill-on-close also covers command-tree cleanup failures
     if primary is not None:
         if cleanup_failed:
             raise RuntimeError(f"{safe_error(primary)}; process-tree cleanup also failed") from primary

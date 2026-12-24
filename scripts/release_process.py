@@ -34,13 +34,6 @@ def wait_empty(active, seconds):
     return True
 
 
-def kill_group(pid):
-    try:
-        os.killpg(pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
-
-
 class WindowsCommandJob:
     """Assign a suspended command to a private kill-on-close Job before resume."""
 
@@ -143,3 +136,158 @@ class WindowsCommandJob:
         if self.handle:
             self.k.CloseHandle(self.handle)
             self.handle = None
+
+
+def _reap_adopted():
+    """Only called in the per-command supervisor; all direct children are ours."""
+    while True:
+        try:
+            pid, _ = os.waitpid(-1, os.WNOHANG)
+        except ChildProcessError:
+            return False
+        if pid == 0:
+            return True
+
+
+def _terminate_adopted():
+    # The dedicated subreaper's children cannot be reaped by outsiders.
+    # pidfds keep the signal target tied to the exact observed child, even
+    # if its PID would otherwise be recycled after exit. Reaping and killing
+    # repeated generations handles setsid(), process_group(0), and double fork.
+    end = time.monotonic() + 8
+    owner = os.getpid()
+    while _reap_adopted():
+        if time.monotonic() >= end:
+            raise RuntimeError("Owned descendant tree cleanup timed out")
+        for entry in Path("/proc").iterdir():
+            if not entry.name.isdecimal():
+                continue
+            try:
+                fields = (entry / "stat").read_text().rsplit(")", 1)[1].split()
+                if int(fields[1]) != owner or fields[0] == "Z":
+                    continue
+                # A direct child that exits remains a zombie until our next
+                # waitpid, so its numeric PID cannot be recycled in this window.
+                descriptor = os.pidfd_open(int(entry.name))
+            except (FileNotFoundError, ProcessLookupError, PermissionError):
+                continue
+            try:
+                try:
+                    signal.pidfd_send_signal(descriptor, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            finally:
+                os.close(descriptor)
+        time.sleep(0.05)
+
+
+def _linux_supervisor(args, timeout, control_fd):
+    """Isolated worker: become subreaper before starting exactly one command."""
+    import json
+    import subprocess
+    from release_package import safe_error
+
+    report = {"kind": "error", "reason": "Linux command supervisor failed"}
+    owned = False
+
+    def interrupt(_signum, _frame):
+        raise KeyboardInterrupt()
+
+    signal.signal(signal.SIGTERM, interrupt)
+    signal.signal(signal.SIGCHLD, signal.SIG_DFL)
+    try:
+        require(hasattr(os, "pidfd_open") and hasattr(signal, "pidfd_send_signal"),
+                "Linux process-handle ownership unavailable")
+        libc = ctypes.CDLL(None, use_last_error=True)
+        require(libc.prctl(36, 1, 0, 0, 0) == 0, "Linux child-subreaper ownership unavailable")
+        owned = True
+        proc = subprocess.Popen(args, start_new_session=True, close_fds=True)
+        code = proc.wait(timeout=timeout)
+        if code:
+            report = {"kind": "nonzero", "code": code, "reason": f"Command exited with code {code}"}
+        elif wait_empty(_reap_adopted, 1):
+            report = {"kind": "success"}
+        else:
+            report = {"kind": "residual", "reason": "Command exited successfully but left live descendants"}
+    except subprocess.TimeoutExpired:
+        report = {"kind": "timeout", "reason": "Command timed out"}
+    except KeyboardInterrupt:
+        report = {"kind": "error", "reason": "Command interrupted"}
+    except BaseException as error:
+        report = {"kind": "error", "reason": safe_error(error)}
+    finally:
+        # Do not interrupt our own bounded cleanup on a second termination signal.
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        if owned:
+            try:
+                _terminate_adopted()
+            except BaseException as error:
+                report = {"kind": "error", "reason": report.get("reason", "Command ended") +
+                          "; process-tree cleanup also failed: " + safe_error(error)}
+        with os.fdopen(control_fd, "w", encoding="utf-8") as stream:
+            json.dump(report, stream)
+
+
+def run_linux_command(args, cwd, env, *, capture, timeout):
+    """Run through a private Linux subreaper; only its descendant tree is owned."""
+    import json
+    import subprocess
+    import sys
+    from release_package import safe_error
+
+    # Separate the structured status from command stdout/stderr, which may
+    # contain any synthetic test output. The target never inherits this fd.
+    read_fd, write_fd = os.pipe()
+    supervisor = None
+    try:
+        try:
+            supervisor = subprocess.Popen(
+                [sys.executable, "-B", str(Path(__file__).resolve()), "--linux-supervisor",
+                 str(write_fd), str(timeout), *map(str, args)],
+                cwd=cwd, env=env, start_new_session=True, pass_fds=(write_fd,),
+                stdout=subprocess.PIPE if capture else None,
+                stderr=subprocess.STDOUT if capture else None,
+                text=True, encoding="utf-8", errors="replace")
+        finally:
+            os.close(write_fd)
+        try:
+            output, _ = supervisor.communicate(timeout=timeout + 15)
+        except BaseException as error:
+            try:
+                if supervisor.poll() is None:
+                    supervisor.terminate()
+                supervisor.communicate(timeout=12)
+            except BaseException:
+                # The supervisor attempted a bounded owned-tree cleanup.
+                # Never signal arbitrary system-wide descendants by name.
+                if supervisor.poll() is None:
+                    supervisor.kill()
+                    supervisor.wait(timeout=5)
+                raise RuntimeError(f"{safe_error(error)}; process-tree cleanup also failed") from error
+            raise
+        require(supervisor.returncode == 0, "Linux command supervisor exited without cleanup evidence")
+        with os.fdopen(read_fd, "r", encoding="utf-8") as stream:
+            read_fd = None
+            result = json.load(stream)
+        kind = result.get("kind")
+        if kind == "success":
+            return output
+        if kind == "nonzero":
+            if capture and output:
+                print(output, flush=True)
+            raise subprocess.CalledProcessError(result["code"], args, output=output)
+        if kind == "timeout":
+            raise subprocess.TimeoutExpired(args, timeout, output=output)
+        if kind == "residual":
+            raise ValueError(result["reason"])
+        raise RuntimeError(result.get("reason", "Linux command supervisor failed"))
+    finally:
+        if read_fd is not None:
+            os.close(read_fd)
+
+
+if __name__ == "__main__":
+    import sys
+    require(sys.platform == "linux" and len(sys.argv) >= 5 and sys.argv[1] == "--linux-supervisor",
+            "Only the internal Linux command supervisor may be executed directly")
+    _linux_supervisor(sys.argv[4:], float(sys.argv[3]), int(sys.argv[2]))

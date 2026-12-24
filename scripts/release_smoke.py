@@ -8,12 +8,13 @@ import json
 from pathlib import Path
 import shutil
 import signal
+import sys
 import subprocess
 import tempfile
 import time
 
 from release_package import COURSE, digest, require, safe_error
-from release_process import group_alive
+from release_process import group_alive, run_linux_command
 
 TITLE = "CodeLearn Tool"
 IDENTIFIER = "io.github.tom758258.codelearn-tool"
@@ -351,7 +352,18 @@ def smoke(source, expected_sha, root, target):
         ready = lambda: course_ready(native_roots, expected_manifest_sha)
         if target == "linux-x64":
             env["APPIMAGE_EXTRACT_AND_RUN"] = "1"
-            linux_smoke(copied, package, env, ready)
+            # Own the native worker and every AppImage/WebKit descendant,
+            # even those changing process group or starting a new session.
+            try:
+                run_linux_command([sys.executable, "-B", str(Path(__file__).resolve()),
+                                   "--linux-native-worker", str(copied), str(package),
+                                   str(native_roots[0]), expected_manifest_sha],
+                                  package, env, capture=True, timeout=150)
+            except subprocess.CalledProcessError as error:
+                reason = safe_error(RuntimeError((error.output or "").strip()))
+                if error.returncode == 75:
+                    raise Blocked(reason) from error
+                raise RuntimeError(reason) from error
         else:
             windows_smoke(copied, package, env, ready)
         require(ready(), "Native course initialization evidence missing after close")
@@ -373,3 +385,18 @@ def smoke(source, expected_sha, root, target):
                 cleanup.append("isolated smoke directory cleanup unsuccessful")
     merge_errors(primary, cleanup)
     return data
+
+
+
+if __name__ == "__main__":
+    require(sys.platform == "linux" and len(sys.argv) == 6 and sys.argv[1] == "--linux-native-worker",
+            "Only the internal Linux native smoke worker may be executed directly")
+    try:
+        exe, cwd, data_root = map(Path, sys.argv[2:5])
+        linux_smoke(exe, cwd, os.environ.copy(), lambda: course_ready([data_root], sys.argv[5]))
+    except Blocked as error:
+        print(safe_error(error), flush=True)
+        sys.exit(75)
+    except BaseException as error:
+        print(safe_error(error), flush=True)
+        sys.exit(1)

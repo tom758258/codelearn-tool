@@ -22,7 +22,7 @@ from release_package import (
     ROOT, CORE, DESKTOP, TAURI, HELP, COURSE, SCHEMA, PRODUCT,
     artifact, artifact_metadata, candidate_relative, current_platform, digest,
     identity, plain_file, project_version, report_relative, require, run_identity,
-    stage_candidate, verify_candidate, check_chain, git, safe_error,
+    stage_candidate, verify_candidate, check_chain, git, safe_error, public_line,
 )
 from release_smoke import Blocked, smoke, smoke_evidence
 
@@ -78,8 +78,7 @@ def command(args, *, cwd=ROOT, env=None, capture=False, timeout=1800):
 def version_line(args, env=None):
     text = command(args, env=env, capture=True, timeout=30)
     line = text.splitlines()[0].strip() if text.splitlines() else ""
-    require(line and len(line) < 250 and not re.search(r"[A-Za-z]:[/\\]|(?:^|\s)/", line),
-            "Missing or path-bearing tool version")
+    require(public_line(line), "Missing or path-bearing tool version")
     return line
 
 
@@ -287,11 +286,6 @@ def verify_upload(expected_head, run_id, attempt, *, emit=True):
     report = json.loads((path / "report.json").read_text(encoding="utf-8"))
     require(isinstance(report, dict) and set(report) == set(Report(target, run_id, attempt).data),
             "Report schema fields mismatch")
-    # Report metadata must not contain local paths or arbitrary raw log data.
-    def public_text(text):
-        return (isinstance(text, str) and bool(text.strip()) and len(text) <= 250
-                and not any(c in text for c in ("\n", "\r", "\\"))
-                and not re.search(r"(?:^|[^\w/])/(?!/)|[A-Za-z]:[/\\]", text))
     expected = {"kind": KIND, "schema_version": SCHEMA, "source_commit": head, "platform": target,
                 "architecture": "x64", "project_version": version, "run_id": run_id,
                 "attempt": attempt, "ok": True, "failure": None, "cleanup_errors": [],
@@ -309,10 +303,10 @@ def verify_upload(expected_head, run_id, attempt, *, emit=True):
                 type(item["duration_ms"]) is int and item["duration_ms"] >= 0, "Report contains nonpassing step")
     tools = report["tool_versions"]
     tool_names = set(REQUIRED_TOOLS + (("powershell",) if target == "windows-x64" else ()))
-    require(isinstance(tools, dict) and set(tools) == tool_names and all(public_text(value) for value in tools.values()),
+    require(isinstance(tools, dict) and set(tools) == tool_names and all(public_line(value) for value in tools.values()),
             "Incomplete or unsafe tool versions")
     for field in ("os_version", "started_at", "finished_at"):
-        require(public_text(report.get(field)), "Incomplete or unsafe report metadata")
+        require(public_line(report.get(field)), "Incomplete or unsafe report metadata")
     try:
         require(datetime.fromisoformat(report["finished_at"]) >= datetime.fromisoformat(report["started_at"]),
                 "Report timestamps are not ordered")

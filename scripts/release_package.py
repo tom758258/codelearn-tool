@@ -31,6 +31,14 @@ def require(condition, message):
         raise ValueError(message)
 
 
+def public_line(value, limit=250):
+    """Single public metadata/error line; no absolute paths (even quoted or //)."""
+    return (isinstance(value, str) and bool(value.strip()) and len(value) <= limit
+            and not any(ord(character) < 32 or ord(character) == 127 for character in value)
+            and "\\" not in value
+            and not re.search(r"(?:^|[^\w/])/|[A-Za-z]:[/\\]", value))
+
+
 def safe_error(error):
     """Path-free report errors; never serialize raw OS filenames or argv."""
     if isinstance(error, subprocess.CalledProcessError):
@@ -41,9 +49,7 @@ def safe_error(error):
         return f"OS operation failed ({type(error).__name__}, errno={error.errno})"
     if isinstance(error, (ValueError, RuntimeError)):
         text = str(error)
-        # Also catch absolute paths enclosed by quotes/brackets or attached to
-        # punctuation, not only paths prefixed by whitespace.
-        if "\\" in text or re.search(r"(?:^|[^\w/])/(?!/)|[A-Za-z]:[/\\]", text) or len(text) > 500:
+        if not public_line(text, limit=500):
             return "Validation failed; inspect live command output"
         return text
     return f"Validation failed ({type(error).__name__})"

@@ -234,6 +234,12 @@ class ReleaseTests(unittest.TestCase):
             report.write(directory)
             with self.assertRaises(ValueError):
                 ra.verify_upload(HEAD, RUN, ATTEMPT, emit=False)
+            report.data = json.loads(json.dumps(baseline))
+            report.data["tool_versions"]["npm"] = "fixture '//synthetic/private/double'"
+            next(x for x in report.data["steps"] if x["name"] == "required-tools")["result"] = report.data["tool_versions"]
+            report.write(directory)
+            with self.assertRaisesRegex(ValueError, "unsafe tool versions"):
+                ra.verify_upload(HEAD, RUN, ATTEMPT, emit=False)
             report.data = baseline
             report.write(directory)
             (directory / "summary.md").write_text("inconsistent")
@@ -325,6 +331,28 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("cleanup also failed", error)
         self.assertNotIn(str(private), error)
         self.assertNotIn("private user data", ra.redact_error(RuntimeError("failure: '/private user data/a'")))
+        with self.assertRaises(RuntimeError) as result:
+            gui.merge_errors(FileNotFoundError(errno.ENOENT, "Missing", str(private)),
+                             ["cleanup '//synthetic/private/quoted'"])
+        error = ra.redact_error(result.exception)
+        self.assertIn("FileNotFoundError", error)
+        self.assertIn("cleanup also failed", error)
+        self.assertNotIn("synthetic/private", error)
+
+    def test_public_version_line_uses_same_privacy_contract(self):
+        for value in ("11.21.3 '/synthetic/private/quoted'",
+                      "fixture '//synthetic/private/double'", "tool C:/private/file",
+                      r"tool \\server\private", "tool\x1b[31m"):
+            self.assertFalse(package.public_line(value), value)
+            with patch.object(ra, "command", return_value=value):
+                with self.assertRaisesRegex(ValueError, "path-bearing tool version"):
+                    ra.version_line(["tool"])
+        for value in ("git version 2.56.1", "GNU gdb (Debian 16.3-1) 16.3",
+                      "rustc 1.100.1 (20ddd0171 2026-11-25)", "11.21.3"):
+            self.assertTrue(package.public_line(value), value)
+            with patch.object(ra, "command", return_value=value + "\n"):
+                self.assertEqual(ra.version_line(["tool"]), value)
+
 
     def test_successful_parent_with_live_child_is_not_success(self):
         marker = self.root / "child.pid"
@@ -354,6 +382,50 @@ class ReleaseTests(unittest.TestCase):
                 self.assertEqual(fields[0], "Z", "Owned Linux child still active")
             except FileNotFoundError:
                 pass
+
+    if sys.platform == "linux":
+        def test_linux_subreaper_owns_cross_session_descendants(self):
+            unrelated = subprocess.Popen([sys.executable, "-c", "import time;time.sleep(30)"],
+                                         start_new_session=True)
+            try:
+                for detach in ("start_new_session=True", "process_group=0"):
+                    for outcome in ("success", "nonzero", "timeout"):
+                        with self.subTest(detach=detach, outcome=outcome):
+                            marker = self.root / (detach.split("=")[0] + "-" + outcome)
+                            parent = (
+                                "import subprocess,sys,pathlib,time; "
+                                f"child=subprocess.Popen([sys.executable,'-c','import time;time.sleep(20)'],{detach}); "
+                                "pathlib.Path(sys.argv[1]).write_text(str(child.pid)); "
+                                + ("time.sleep(20)" if outcome == "timeout" else
+                                   "sys.exit(23)" if outcome == "nonzero" else "sys.exit(0)"))
+                            expected = (subprocess.TimeoutExpired if outcome == "timeout" else
+                                        subprocess.CalledProcessError if outcome == "nonzero" else ValueError)
+                            with self.assertRaises(expected) as error:
+                                build.run([sys.executable, "-c", parent, str(marker)],
+                                          cwd=self.root, timeout=.5 if outcome == "timeout" else 5)
+                            if outcome == "nonzero":
+                                self.assertEqual(error.exception.returncode, 23)
+                            child_id = int(marker.read_text())
+                            self.assertFalse((Path("/proc") / str(child_id)).exists(),
+                                             "Owned child was not terminated and reaped")
+                            self.assertIsNone(unrelated.poll(), "Unrelated sibling was signaled")
+                # A child which forks again and exits before its own parent
+                # creates an adopted grandchild outside the original session.
+                marker = self.root / "double-fork"
+                child = ("import subprocess,sys,pathlib; "
+                         "child=subprocess.Popen([sys.executable,'-c','import time;time.sleep(20)'],start_new_session=True); "
+                         "pathlib.Path(sys.argv[1]).write_text(str(child.pid))")
+                leader = ("import subprocess,sys; "
+                          "subprocess.run([sys.executable,'-c',sys.argv[1],sys.argv[2]],start_new_session=True,check=True)")
+                with self.assertRaisesRegex(ValueError, "left live descendants"):
+                    build.run([sys.executable, "-c", leader, child, str(marker)], cwd=self.root, timeout=5)
+                self.assertFalse((Path("/proc") / marker.read_text()).exists(), "Adopted grandchild still exists")
+                self.assertIsNone(unrelated.poll())
+                self.assertEqual(build.run([sys.executable, "-c", "print('normal')"], cwd=self.root,
+                                           capture=True, timeout=5), "normal\n")
+            finally:
+                unrelated.terminate()
+                unrelated.wait(timeout=5)
 
     def test_failure_report_preserves_unrun_dependencies(self):
         report = ra.Report("linux-x64", RUN, ATTEMPT)
