@@ -20,6 +20,14 @@ jobs:
     name: Linux ${{ inputs.build_mode }}
     runs-on: ubuntu-24.04
     steps:
+      - name: Validate build mode
+        env:
+          BUILD_MODE: ${{ inputs.build_mode }}
+        run: |
+          case "$BUILD_MODE" in
+            build|release-acceptance) ;;
+            *) echo 'Unsupported build mode' >&2; exit 1 ;;
+          esac
       - name: Checkout
         uses: actions/checkout@v4
       - name: Check source identity
@@ -103,13 +111,13 @@ jobs:
           retention-days: 30
           compression-level: 0
       - name: Upload current acceptance evidence
-        if: ${{ always() && inputs.build_mode == 'release-acceptance' && steps.source.outputs.short_sha != '' && steps.release.outputs.evidence_ready == 'true' }}
+        if: ${{ always() && inputs.build_mode == 'release-acceptance' && steps.source.outputs.short_sha != '' && (steps.acceptance.outputs.evidence_dir != '' || (steps.release.outcome == 'failure' && steps.release.outputs.evidence_dir != '')) }}
         uses: actions/upload-artifact@v4
         with:
           name: codelearn-tool-acceptance-evidence-linux-x64-${{ steps.source.outputs.short_sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            reports/release-acceptance/linux-x64-${{ github.run_id }}-${{ github.run_attempt }}/report.json
-            reports/release-acceptance/linux-x64-${{ github.run_id }}-${{ github.run_attempt }}/summary.md
+            ${{ steps.acceptance.outputs.evidence_dir || steps.release.outputs.evidence_dir }}/report.json
+            ${{ steps.acceptance.outputs.evidence_dir || steps.release.outputs.evidence_dir }}/summary.md
           if-no-files-found: warn
           retention-days: 30
       - name: Upload accepted Linux candidate

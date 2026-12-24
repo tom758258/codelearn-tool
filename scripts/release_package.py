@@ -31,6 +31,24 @@ def require(condition, message):
         raise ValueError(message)
 
 
+def safe_error(error):
+    """Path-free report errors; never serialize raw OS filenames or argv."""
+    if isinstance(error, subprocess.CalledProcessError):
+        return f"Command exited with code {error.returncode}"
+    if isinstance(error, subprocess.TimeoutExpired):
+        return "Command timed out"
+    if isinstance(error, OSError):
+        return f"OS operation failed ({type(error).__name__}, errno={error.errno})"
+    if isinstance(error, (ValueError, RuntimeError)):
+        text = str(error)
+        # Also catch absolute paths enclosed by quotes/brackets or attached to
+        # punctuation, not only paths prefixed by whitespace.
+        if "\\" in text or re.search(r"(?:^|[^\w/])/(?!/)|[A-Za-z]:[/\\]", text) or len(text) > 500:
+            return "Validation failed; inspect live command output"
+        return text
+    return f"Validation failed ({type(error).__name__})"
+
+
 def git(root, *args):
     result = subprocess.run(["git", *args], cwd=root, check=True,
                             capture_output=True, text=True, encoding="utf-8")
@@ -133,11 +151,12 @@ def ordinary_paths(root, target):
     return sorted((release / "bundle/appimage").glob("*.AppImage"))
 
 
-def plain_file(path):
+def plain_file(path, *, single_link=False):
     info = path.lstat()
     # Reject junction/reparse points as well as symlinks.
     require(stat.S_ISREG(info.st_mode) and not getattr(info, "st_file_attributes", 0) & 0x400
             and info.st_size > 0, f"Missing, empty or non-regular file: {path.name}")
+    require(not single_link or info.st_nlink == 1, f"Hard-linked candidate/evidence file: {path.name}")
     return info
 
 
@@ -239,10 +258,11 @@ def verify_candidate(source, candidate, target, expected):
             "Candidate contains unexpected files or is incomplete")
     data = artifact_metadata(source, target)
     require(data == expected, "Source artifact changed or mismatched metadata")
+    plain_file(candidate / source.name, single_link=True)
     require(artifact_metadata(candidate / source.name, target) == expected,
             "Candidate artifact changed")
     checksum = candidate / CHECKSUMS
-    plain_file(checksum)
+    plain_file(checksum, single_link=True)
     require(checksum.read_bytes() == f"{expected['sha256']}  {source.name}\n".encode("utf-8"),
             "Candidate checksum mismatch")
     return data

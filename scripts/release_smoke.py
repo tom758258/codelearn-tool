@@ -12,10 +12,21 @@ import subprocess
 import tempfile
 import time
 
-from release_package import COURSE, digest, require
+from release_package import COURSE, digest, require, safe_error
+from release_process import group_alive
 
 TITLE = "CodeLearn Tool"
 IDENTIFIER = "io.github.tom758258.codelearn-tool"
+NATIVE_EVIDENCE = {
+    "windows-x64": "Native Windows WM_NULL, normal close in private Job",
+    "linux-x64": "Native X11 _NET_WM_PING, normal close; AppImage extract-and-run",
+}
+WEBVIEW_EVIDENCE = "Native responsive main window and real frontend course initialization; visual WebView content not independently verified"
+
+
+def smoke_evidence(target, sha256):
+    return {"sha256": sha256, "evidence": NATIVE_EVIDENCE[target],
+            "webview": WEBVIEW_EVIDENCE, "manual_gui": "NOT RUN"}
 
 
 class Blocked(RuntimeError):
@@ -33,11 +44,12 @@ def until(predicate, seconds, message):
 
 def merge_errors(primary, cleanup):
     if primary and cleanup:
-        raise RuntimeError(f"{primary}; cleanup also failed: {'; '.join(cleanup)}") from primary
+        safe_cleanup = "; ".join(safe_error(RuntimeError(reason)) for reason in cleanup)
+        raise RuntimeError(f"{safe_error(primary)}; cleanup also failed: {safe_cleanup}") from primary
     if primary:
         raise primary
     if cleanup:
-        raise RuntimeError("Cleanup failed: " + "; ".join(cleanup))
+        raise RuntimeError("Cleanup failed: " + "; ".join(safe_error(RuntimeError(reason)) for reason in cleanup))
 
 
 def process_group_member(pid, group):
@@ -47,19 +59,6 @@ def process_group_member(pid, group):
         return os.getpgid(int(pid)) == group
     except ProcessLookupError:
         return False
-
-
-def group_alive(pid):
-    for entry in Path("/proc").iterdir():
-        if not entry.name.isdecimal():
-            continue
-        try:
-            fields = (entry / "stat").read_text().rsplit(")", 1)[1].split()
-            if int(fields[2]) == pid and fields[0] != "Z":
-                return True
-        except (FileNotFoundError, ProcessLookupError, PermissionError):
-            continue
-    return False
 
 
 def bind(library, name, args, result):
@@ -353,16 +352,12 @@ def smoke(source, expected_sha, root, target):
         if target == "linux-x64":
             env["APPIMAGE_EXTRACT_AND_RUN"] = "1"
             linux_smoke(copied, package, env, ready)
-            evidence = "Native X11 _NET_WM_PING, normal close; AppImage extract-and-run"
         else:
             windows_smoke(copied, package, env, ready)
-            evidence = "Native Windows WM_NULL, normal close in private Job"
         require(ready(), "Native course initialization evidence missing after close")
         require(digest(copied) == digest(source) == expected_sha, "Artifact changed during smoke")
         require(set(p.name for p in package.iterdir()) == {copied.name}, "Unexpected package-adjacent data")
-        data = {"sha256": expected_sha, "evidence": evidence,
-                "webview": "Native responsive main window and real frontend course initialization; visual WebView content not independently verified",
-                "manual_gui": "NOT RUN"}
+        data = smoke_evidence(target, expected_sha)
     except BaseException as error:
         primary = error
     finally:

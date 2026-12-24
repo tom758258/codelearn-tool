@@ -5,13 +5,13 @@ import argparse
 import os
 from pathlib import Path
 import subprocess
-import signal
 import sys
 
 sys.dont_write_bytecode = True
 
 from release_package import (DESKTOP, ROOT, TAURI, artifact, current_platform, identity,
-                             ordinary_paths, plain_file, require, git)
+                             ordinary_paths, plain_file, require, git, safe_error)
+from release_process import WindowsCommandJob, group_alive, kill_group, wait_empty
 
 
 def run(args, cwd=ROOT, env=None, *, capture=False, timeout=3600):
@@ -19,41 +19,57 @@ def run(args, cwd=ROOT, env=None, *, capture=False, timeout=3600):
     # caller-controlled project paths or flags.
     if os.name == "nt" and args[0] == "npm":
         args = ["npm.cmd", *args[1:]]
-    startup = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
-    proc = subprocess.Popen(args, cwd=cwd, env=env, **startup,
-                            stdout=subprocess.PIPE if capture else None,
-                            stderr=subprocess.STDOUT if capture else None,
-                            text=True, encoding="utf-8", errors="replace")
+    job = WindowsCommandJob() if os.name == "nt" else None
+    proc, stdout, primary, cleanup_failed = None, None, None, False
     try:
+        startup = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | 0x4} if job else {"start_new_session": True}
+        proc = subprocess.Popen(args, cwd=cwd, env=env, **startup,
+                                stdout=subprocess.PIPE if capture else None,
+                                stderr=subprocess.STDOUT if capture else None,
+                                text=True, encoding="utf-8", errors="replace")
+        if job:
+            job.assign_and_resume(proc.pid)
         stdout, _ = proc.communicate(timeout=timeout)
+        if proc.returncode:
+            if capture and stdout:
+                print(stdout, flush=True)
+            raise subprocess.CalledProcessError(proc.returncode, args, output=stdout)
+        active = job.active if job else lambda: group_alive(proc.pid)
+        # A successful leader exit is insufficient if it abandoned its child
+        # processes. Allow a brief drain; unexpected residue still fails even
+        # if the forced cleanup succeeds.
+        require(wait_empty(active, 1), "Command exited successfully but left live descendants")
     except BaseException as error:
-        cleanup_failed = False
-        try:
-            if os.name == "nt":
-                if proc.poll() is None:
-                    subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"],
-                                   check=True, timeout=10, capture_output=True)
-            else:
-                try:
-                    os.killpg(proc.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-            proc.communicate(timeout=10)
-        except BaseException:
-            cleanup_failed = True
+        primary = error
+    finally:
+        if proc is not None and primary is not None:
             try:
-                proc.kill()
-                proc.wait(timeout=5)
+                if job:
+                    if job.assigned:
+                        if job.active():
+                            job.terminate()
+                        require(wait_empty(job.active, 5), "Command Job cleanup timed out")
+                    else:
+                        # Assignment failed before the suspended process could run.
+                        proc.kill()
+                else:
+                    if group_alive(proc.pid):
+                        kill_group(proc.pid)
+                    require(wait_empty(lambda: group_alive(proc.pid), 5), "Command group cleanup timed out")
+                proc.communicate(timeout=10)
             except BaseException:
-                pass
+                cleanup_failed = True
+                try:
+                    proc.kill()
+                    proc.wait(timeout=5)
+                except BaseException:
+                    pass
+        if job:
+            job.close()  # kill-on-close also covers command-tree cleanup failures
+    if primary is not None:
         if cleanup_failed:
-            reason = "Command timed out" if isinstance(error, subprocess.TimeoutExpired) else "Command interrupted"
-            raise RuntimeError(f"{reason}; process-tree cleanup also failed") from error
-        raise
-    if proc.returncode:
-        if capture and stdout:
-            print(stdout, flush=True)
-        raise subprocess.CalledProcessError(proc.returncode, args, output=stdout)
+            raise RuntimeError(f"{safe_error(primary)}; process-tree cleanup also failed") from primary
+        raise primary
     return stdout
 
 

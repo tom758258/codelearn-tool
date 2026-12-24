@@ -2,6 +2,10 @@
 from __future__ import annotations
 
 import json
+import errno
+import ctypes
+import signal
+import time
 import os
 from pathlib import Path
 import shutil
@@ -11,6 +15,7 @@ import tempfile
 import unittest
 import sys
 from unittest.mock import patch
+from release_process import group_alive
 
 sys.dont_write_bytecode = True
 
@@ -118,6 +123,20 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 package.verify_candidate(exe, dest, target, original)
             extra.unlink()
+            (dest / name).unlink()
+            os.link(exe, dest / name)
+            with self.assertRaisesRegex(ValueError, "Hard-linked"):
+                package.verify_candidate(exe, dest, target, original)
+            (dest / name).unlink()
+            shutil.copy2(exe, dest / name)
+            external = self.root / (target + "-checksums.txt")
+            shutil.copyfile(dest / package.CHECKSUMS, external)
+            (dest / package.CHECKSUMS).unlink()
+            os.link(external, dest / package.CHECKSUMS)
+            with self.assertRaisesRegex(ValueError, "Hard-linked"):
+                package.verify_candidate(exe, dest, target, original)
+            (dest / package.CHECKSUMS).unlink()
+            shutil.copyfile(external, dest / package.CHECKSUMS)
             (dest / package.CHECKSUMS).write_text("wrong")
             with self.assertRaises(ValueError):
                 package.verify_candidate(exe, dest, target, original)
@@ -160,16 +179,25 @@ class ReleaseTests(unittest.TestCase):
         data = report.data
         data.update(source_commit=HEAD, project_version=self.version, artifact=metadata, ok=True,
                     candidate=candidate.as_posix(),
-                    smoke={"sha256": metadata["sha256"], "manual_gui": "NOT RUN",
-                           "evidence": "Native fixture evidence", "webview": "fixture"})
-        data["tool_versions"] = {name: "fixture" for name in ra.REQUIRED_TOOLS + ("powershell",)}
+                    smoke=gui.smoke_evidence(target, metadata["sha256"]))
+        data["tool_versions"] = {name: "fixture" for name in ra.REQUIRED_TOOLS + (("powershell",) if target == "windows-x64" else ())}
         for part in data["steps"]:
-            info = {"passed": ra.TESTS.get(part["name"], 2)}
-            if part["name"] in {"core-tests", "tauri-tests"}:
-                info["ignored"] = 5 if part["name"] == "tauri-tests" else (9 if target == "windows-x64" else 8)
-            elif part["name"] == "test-course":
-                info = {"programs": 17, "questions": 74}
-            part.update(status="PASS", result=info)
+            name = part["name"]
+            part["status"] = "PASS"
+            if name in ra.TESTS:
+                part["result"] = {"passed": ra.TESTS[name], "ignored": 0}
+            elif name in {"core-tests", "tauri-tests"}:
+                part["result"] = {"passed": 2, "ignored": 5 if name == "tauri-tests" else (9 if target == "windows-x64" else 8)}
+            elif name in {"test-appearance", "test-help", "test-release-contract"}:
+                part["result"] = {"passed": 2}
+            elif name == "test-course":
+                part["result"] = {"programs": 17, "questions": 74}
+            elif name == "native-smoke":
+                part["result"] = dict(data["smoke"])
+            elif name == "required-tools":
+                part["result"] = data["tool_versions"]
+            elif name in {"artifacts", "stage-release", "candidate-unchanged"}:
+                part["result"] = metadata
         directory = self.root / package.report_relative(target, RUN, ATTEMPT)
         directory.mkdir(parents=True)
         report.write(directory)
@@ -189,6 +217,23 @@ class ReleaseTests(unittest.TestCase):
             report.write(directory)
             with self.assertRaises(ValueError):
                 ra.verify_upload(HEAD, RUN, ATTEMPT, emit=False)
+            for field, value in (("webview", None), ("evidence", "Native wrong-platform"),
+                                 ("manual_gui", "PASS")):
+                with self.subTest(smoke_field=field):
+                    report.data = json.loads(json.dumps(baseline))
+                    if value is None:
+                        report.data["smoke"].pop(field)
+                    else:
+                        report.data["smoke"][field] = value
+                    next(x for x in report.data["steps"] if x["name"] == "native-smoke")["result"] = report.data["smoke"]
+                    report.write(directory)
+                    with self.assertRaises(ValueError):
+                        ra.verify_upload(HEAD, RUN, ATTEMPT, emit=False)
+            report.data = json.loads(json.dumps(baseline))
+            next(x for x in report.data["steps"] if x["name"] == "native-smoke")["result"]["evidence"] = "Native wrong-platform"
+            report.write(directory)
+            with self.assertRaises(ValueError):
+                ra.verify_upload(HEAD, RUN, ATTEMPT, emit=False)
             report.data = baseline
             report.write(directory)
             (directory / "summary.md").write_text("inconsistent")
@@ -196,6 +241,119 @@ class ReleaseTests(unittest.TestCase):
                 ra.verify_upload(HEAD, RUN, ATTEMPT, emit=False)
             with self.assertRaises((OSError, ValueError)):
                 ra.verify_upload(HEAD, RUN, "9", emit=False)
+
+    def test_dirty_failure_records_actual_head(self):
+        def git(*args):
+            subprocess.run(["git", *args], cwd=self.root, check=True, capture_output=True)
+        git("init")
+        git("add", ".")
+        git("-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", "commit", "-m", "fixture")
+        head, _ = package.identity(self.root)
+        (self.root / "dirty.txt").write_text("marker")
+        with patch.object(ra, "ROOT", self.root), patch.object(ra, "run_identity", return_value=(RUN, ATTEMPT)), patch.object(ra, "outputs"):
+            self.assertEqual(ra.accept(head), 1)
+        d = self.root / package.report_relative(package.current_platform(), RUN, ATTEMPT)
+        report = json.loads((d / "report.json").read_text(encoding="utf-8"))
+        self.assertEqual(report["source_commit"], head)
+        self.assertEqual(report["failure"]["step"], "git-source")
+        self.assertFalse(report["ok"])
+
+    def test_notice_reference_must_remain_tracked(self):
+        for relative in ra.REQUIRED_FILES:
+            path = self.root / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if not path.exists():
+                path.write_text("fixture", encoding="utf-8")
+        notice = self.root / "THIRD_PARTY_NOTICES.txt"
+        notice.write_text("A: licenses/first/LICENSE.txt #ab1234; licenses/dependency-texts.txt #cd5678\n",
+                          encoding="utf-8")
+        first = self.root / "licenses/first/LICENSE.txt"
+        first.parent.mkdir(parents=True)
+        first.write_text("license", encoding="utf-8")
+        second = self.root / "licenses/dependency-texts.txt"
+        second.write_text("license", encoding="utf-8")
+        def git(*args):
+            subprocess.run(["git", *args], cwd=self.root, check=True, capture_output=True)
+        git("init")
+        git("add", ".")
+        git("-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", "commit", "-m", "fixture")
+        ra.files_present(self.root)
+        git("rm", "licenses/dependency-texts.txt")
+        git("-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", "commit", "-m", "remove cited file")
+        with self.assertRaisesRegex(ValueError, "Missing tracked third-party license reference"):
+            ra.files_present(self.root)
+        notice.write_text("licenses/../Cargo.toml\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Unsafe third-party license reference"):
+            ra.files_present(self.root)
+
+    def test_gate_rejection_new_evidence_never_rewrites_original(self):
+        target = package.current_platform()
+        original = self.root / package.report_relative(target, RUN, ATTEMPT)
+        original.mkdir(parents=True)
+        (original / "report.json").write_text("tampered current report {", encoding="utf-8")
+        (original / "summary.md").write_text("misleading PASS", encoding="utf-8")
+        raw = (original / "report.json").read_bytes()
+        summary = (original / "summary.md").read_bytes()
+        output = self.root / "gate-output"
+        with patch.object(ra, "ROOT", self.root), patch.object(ra, "identity", return_value=(HEAD, HEAD[:7])), patch.dict(os.environ, {"GITHUB_RUN_ID":RUN, "GITHUB_RUN_ATTEMPT":ATTEMPT,"GITHUB_OUTPUT":str(output)}), patch.object(sys, "argv", ["release_acceptance.py", "--verify-upload", "--expected-head", HEAD]):
+            with self.assertRaises(ValueError):
+                ra.main()
+        self.assertEqual((original / "report.json").read_bytes(), raw)
+        self.assertEqual((original / "summary.md").read_bytes(), summary)
+        rejected = original.with_name(original.name + "-gate-rejected")
+        failure = json.loads((rejected / "report.json").read_text(encoding="utf-8"))
+        self.assertFalse(failure["ok"])
+        self.assertEqual(failure["source_commit"], HEAD)
+        self.assertEqual(failure["failure"]["step"], "upload-gate")
+        self.assertTrue(all(step["status"] == "NOT RUN" for step in failure["steps"]))
+        self.assertIn(f"evidence_dir={rejected.relative_to(self.root).as_posix()}", output.read_text())
+        self.assertNotIn("candidate_dir=", output.read_text())
+        old_output = output.read_bytes()
+        with patch.object(ra, "ROOT", self.root), patch.object(ra, "identity", return_value=(HEAD, HEAD[:7])), patch.dict(os.environ, {"GITHUB_RUN_ID":RUN, "GITHUB_RUN_ATTEMPT":ATTEMPT,"GITHUB_OUTPUT":str(output)}), patch.object(sys, "argv", ["release_acceptance.py", "--verify-upload", "--expected-head", HEAD, "--attempt", "1"]):
+            with self.assertRaises(ValueError):
+                ra.main()
+        self.assertEqual(output.read_bytes(), old_output)
+        self.assertFalse((original.parent / f"{target}-{RUN}-1-gate-rejected").exists())
+
+    def test_path_bearing_primary_and_cleanup_errors_are_safe(self):
+        private = self.root / "private user data.txt"
+        with self.assertRaises(RuntimeError) as result:
+            gui.merge_errors(FileNotFoundError(errno.ENOENT, "Missing", str(private)),
+                             ["isolated cleanup unsuccessful"])
+        error = ra.redact_error(result.exception)
+        self.assertIn("FileNotFoundError", error)
+        self.assertIn("cleanup also failed", error)
+        self.assertNotIn(str(private), error)
+        self.assertNotIn("private user data", ra.redact_error(RuntimeError("failure: '/private user data/a'")))
+
+    def test_successful_parent_with_live_child_is_not_success(self):
+        marker = self.root / "child.pid"
+        script = ("import subprocess,sys,pathlib; "
+                  "child=subprocess.Popen([sys.executable,'-c','import time;time.sleep(15)']); "
+                  "pathlib.Path(sys.argv[1]).write_text(str(child.pid))")
+        with self.assertRaisesRegex(ValueError, "left live descendants"):
+            build.run([sys.executable, "-c", script, str(marker)], cwd=self.root, timeout=10)
+        pid = int(marker.read_text())
+        if os.name == "nt":
+            k = ctypes.WinDLL("kernel32", use_last_error=True)
+            k.OpenProcess.argtypes = [ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
+            k.OpenProcess.restype = ctypes.c_void_p
+            k.GetExitCodeProcess.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong)]
+            k.CloseHandle.argtypes = [ctypes.c_void_p]
+            handle = k.OpenProcess(0x1000, False, pid)
+            if handle:
+                code = ctypes.c_ulong()
+                try:
+                    self.assertTrue(k.GetExitCodeProcess(handle, ctypes.byref(code)))
+                    self.assertNotEqual(code.value, 259, "Owned Windows child still active")
+                finally:
+                    k.CloseHandle(handle)
+        else:
+            try:
+                fields = (Path("/proc") / str(pid) / "stat").read_text().rsplit(")", 1)[1].split()
+                self.assertEqual(fields[0], "Z", "Owned Linux child still active")
+            except FileNotFoundError:
+                pass
 
     def test_failure_report_preserves_unrun_dependencies(self):
         report = ra.Report("linux-x64", RUN, ATTEMPT)
